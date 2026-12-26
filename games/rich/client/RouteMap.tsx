@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { boards, colors, districts, maps, cards, type Card } from '../shared/world.ts'
 import { cost, rent, type Game } from '../shared/game.ts'
+import { cardEffect, landing } from './forecast.ts'
 import { itineraries } from './itinerary.ts'
 import './route.css'
 
@@ -56,7 +57,8 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
   const tiles = boards[map]
   const from = g?.players[seat].pos ?? 0
   const [selected, select] = useState(
-    aim?.sites[0] ??
+    aim?.sites.find((i) => i === marked.at(-1)) ??
+      aim?.sites[0] ??
       initial ??
       marked.at(-1) ??
       g?.players[seat].pos ??
@@ -83,6 +85,7 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
   const owner = home?.owner ?? -1
   const price = g ? cost(g, selected, g.players[seat]) : Math.round(info.price * (map === 1 ? 0.8 : 1))
   const danger = plan.steps.slice(1, -1).some((i) => g?.traps[i])
+  const quote = steer ? landing(g!, plan.steps.slice(1), true) : null
   let desc = hints[info.kind]
   if (info.kind === 'fork') desc = info.exits.join(' / ')
   if (info.kind === 'land')
@@ -90,6 +93,8 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
       owner < 0
         ? '售价 ' + price + ' 金币'
         : g!.players[owner].name + ' · ' + home!.level + ' 级 · 租金 ' + rent(g!, selected)
+  if (aim?.card === 'build' || aim?.card === 'break')
+    desc = g!.players[owner].name + ' · ' + cardEffect(g!, selected, aim.card)
   return (
     <div className="atlasBody">
       <div
@@ -179,7 +184,10 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
           <div>
             <strong>{info.name}</strong> {info.lane && <small>{info.lane}</small>}
             {g?.traps[selected] && <small> · {cards[g.traps[selected]].name}</small>}
-            <p>{desc}</p>
+            <p>
+              {quote?.detail ?? desc}
+              {quote?.warning && <strong className="risk"> {quote.warning}</strong>}
+            </p>
           </div>
           {inspect && (
             <button type="button" className="soft" onClick={() => inspect(selected)}>
@@ -203,7 +211,7 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
               onClick={() => aim.confirm(steer ? distance : selected, plan.steps)}
             >
               {steer
-                ? '走 ' + distance + ' 步'
+                ? '用 ' + distance + ' 点'
                 : aim.card === 'build'
                   ? '升级'
                   : aim.card === 'break'

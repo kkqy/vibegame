@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Store,
   MapPinned,
+  Dices,
   ChartCandlestick,
   LocateFixed,
   X,
@@ -31,7 +32,6 @@ import {
   cost,
   directions,
   holdings,
-  paths,
   trapSites,
   priceText,
   ranking,
@@ -49,7 +49,8 @@ import { routeColors } from './road.ts'
 import { stages } from './buildings.ts'
 import Board from './Board.tsx'
 import { RouteMap } from './RouteMap.tsx'
-import { remainingRoute } from './itinerary.ts'
+import { remainingRoute, rollRoutes } from './itinerary.ts'
+import { cardEffect, landing, propertyChange } from './forecast.ts'
 import { Property } from './Property.tsx'
 import { Market } from './Market.tsx'
 import { Report } from './Report.tsx'
@@ -127,7 +128,7 @@ export default function Match({
   open,
   finishSolo,
 }: Props) {
-  const [popup, show] = useState<'chat' | 'log' | 'board' | 'map' | 'market' | ''>('')
+  const [popup, show] = useState<'chat' | 'log' | 'board' | 'map' | 'market' | 'steps' | ''>('')
   const [card, choose] = useState(-1),
     [index, inspect] = useState(-1)
   const [onMap, aim] = useState(false)
@@ -217,6 +218,7 @@ export default function Match({
     if (g.phase !== 'roll' || !mine) {
       choose(-1)
       aim(false)
+      if (popup === 'steps') show('')
     }
     if (g.phase === 'over' || (mine && g.phase !== 'roll')) locate(-1)
     if (g.phase === 'over') {
@@ -269,6 +271,7 @@ export default function Match({
     land = g.lots[landId]
   const over = g.phase === 'over'
   const choosingLand = mine && g.phase === 'land'
+  const purchase = choosingLand ? propertyChange(g, landId, seat) : null
   const forks = g.phase === 'fork' ? directions(g) : []
   const chooseDirection = mine && forks.length > 0
   const preferred = forks.findIndex((option) => option.path[0] === marked[1])
@@ -282,38 +285,15 @@ export default function Match({
     if (mine && !house && route.length === 1) play({ type: 'fork', index: route[0].index })
     else inspect(i)
   }
-  function forecast(i: number, path: number[] = []) {
-    const trap = g.traps[i]
-    const stop = trap === 'mine' ? '地雷 −400 · ' : trap ? '路障 · ' : ''
-    return stop + landing(i, !g.reverse && path.includes(0))
-  }
-  function landing(i: number, crossedStart: boolean): string {
-    const t = board[i],
-      l = g.lots[i]
-    const free = 6 - p.hand.length + Number(selected?.target === 'step')
-    const full = free <= (crossedStart ? 1 + Number(p.hero === 4) + Number(g.map === 3) : 0)
-    if (t.kind === 'land') {
-      if (l.owner === -1) return '售价 ' + cost(g, i, p)
-      if (l.owner === seat) return l.level === 4 ? '满级酒店' : '升级 ' + cost(g, i, p)
-      return p.shields || (crossedStart && g.map === 2) ? '护盾免租' : '租金 ' + rent(g, i)
-    }
-    if (t.kind === 'tax') return '维修 −250'
-    if (t.kind === 'fork') return '补给 +150'
-    if (t.kind === 'gift') return full ? '满手牌 +200' : g.map === 3 ? '最多抽两张卡' : '免费抽卡'
-    if (t.kind === 'event') return '随机奖惩'
-    if (t.kind === 'gold') return g.map === 4 ? '宝藏 +700～1600' : '宝藏 +350～800'
-    if (t.kind === 'visit') return encounters[g.map].name
-    if (t.kind === 'shop') return full ? '满手牌 +200' : '选购道具'
-    if (t.kind === 'portal') return '跃迁 · ' + landing(1, crossedStart)
-    return g.reverse ? '逆行无奖励' : '领金币与卡片'
+  function steer(target: number, steps: number[]) {
+    if (!steps.every((step, i) => marked[i] === step)) mark(steps)
+    play({ type: 'card', index: card, target })
   }
   const sites = selected?.target === 'tile' ? trapSites(g) : null
   const possible = canPlay && selected ? targets(g, key) : []
   const byMap = possible.length > 0 && selected.target !== 'rival'
-  const candidateTiles =
-    onMap && selected?.target === 'step'
-      ? [...new Set(possible.flatMap((n) => paths(g, n).map((path) => path.at(-1)!)))]
-      : possible
+  const planning = (canPlay && key === 'steer') || (canRoll && popup === 'steps')
+  const routes = planning ? rollRoutes(g) : []
   const rank = ranking(g)
   const homes =
     estate < 0
@@ -473,7 +453,7 @@ export default function Match({
       )}
       {!over && !locating && !choosingLand && !chooseDirection && (
         <div key={g.seq} className="banner" aria-live="polite">
-          {g.phase === 'roll' && !g.used && last.kind !== 'trade' ? (
+          {g.phase === 'roll' && ((mine && destination) || (!g.used && last.kind !== 'trade')) ? (
             <>
               <i />
               {mine
@@ -488,6 +468,12 @@ export default function Match({
               {last.text}
               {time}
             </>
+          )}
+          {canRoll && (
+            <button className="peekSteps" onClick={() => show('steps')}>
+              <Dices size={17} />
+              看落点
+            </button>
           )}
         </div>
       )}
@@ -532,9 +518,7 @@ export default function Match({
             {forks.map(({ index, name, path }) => {
               const i = path.at(-1)!,
                 next = path.length < g.remaining && !g.traps[i]
-              const label = next
-                ? '再选一次 · 余 ' + (g.remaining - path.length) + ' 步'
-                : (!g.traps[i] && board[i].kind === 'land' ? board[i].name + ' · ' : '') + forecast(i, path)
+              const quote = next ? null : landing(g, path)
               return (
                 <button
                   key={index}
@@ -545,7 +529,15 @@ export default function Match({
                   <b>{index ? 'B' : 'A'}</b>
                   <span>
                     {name}
-                    <small>{label}</small>
+                    {quote ? (
+                      <small>
+                        {board[i].kind === 'land' && <span>{board[i].name}</span>}
+                        {quote.detail}
+                        {quote.warning && <strong className="risk"> {quote.warning}</strong>}
+                      </small>
+                    ) : (
+                      <small>再选一次 · 余 {g.remaining - path.length} 步</small>
+                    )}
                   </span>
                   <ChevronRight />
                 </button>
@@ -554,7 +546,7 @@ export default function Match({
           </div>
         </section>
       )}
-      {choosingLand && (
+      {purchase && (
         <section className="purchase panel">
           <div className="row">
             <button className="houseDetail" aria-label="预览房产" onClick={() => inspect(landId)}>
@@ -563,14 +555,19 @@ export default function Match({
             </button>
             <div>
               <h3>
-                {board[landId].name} · {stages[land.level]} {time}
+                {board[landId].name} · {stages[land.level + 1]} {time}
               </h3>
               <p>
-                {stages[land.level + 1]} · 租金 {rent(g, landId, land.level + 1)} 金币
+                租金 {land.level > 0 && rent(g, landId) + ' → '}
+                {rent(g, landId, land.level + 1)}
+                {bonus(g, landId) > 0 && ' · 含街区加成 +' + bonus(g, landId) + '%'}
               </p>
+              {purchase.neighbors > 0 && (
+                <p>同街区另 {purchase.neighbors} 处租金合计 +{purchase.extraRent}</p>
+              )}
               <small>
-                剩余 {priceText(p.cash - cost(g, landId))} 金币
-                {bonus(g, landId) > 0 ? ' · 同色加成 +' + bonus(g, landId) + '%' : ''}
+                剩余 {priceText(purchase.cash)} 金币
+                {purchase.gain > 0 && ' · 总资产 +' + purchase.gain}
               </small>
             </div>
           </div>
@@ -641,18 +638,86 @@ export default function Match({
               map={g.map}
               game={g}
               seat={seat}
+              marked={key === 'steer' ? marked : undefined}
               aim={{
                 card: key,
-                sites: candidateTiles,
+                sites: key === 'steer' ? routes.map((route) => route.end) : possible,
                 confirm: (target, steps) => {
-                  if (key === 'steer' && !steps.every((step, i) => marked[i] === step)) mark(steps)
-                  play({ type: 'card', index: card, target })
+                  if (key === 'steer') steer(target, steps)
+                  else play({ type: 'card', index: card, target })
                 },
               }}
             />
             <button className="soft" onClick={() => aim(false)}>
               返回列表
             </button>
+          </div>
+        </Modal>
+      ) : planning ? (
+        <Modal title={selected ? selected.name : '掷骰落点'} kind="rollPlan" onClose={close}>
+          <div className="pad stack">
+            <div className="row">
+              <b>现金 {priceText(p.cash)}</b>
+              {time}
+              {selected && (
+                <button className="soft aim" onClick={() => aim(true)}>
+                  <MapPinned size={18} />
+                  在路线图上选择
+                </button>
+              )}
+            </div>
+            <p>
+              {selected
+                ? '点选使用遥控骰子。岔路口可跟随金色箭头或改道。'
+                : '点选落点标记路线。掷骰后按实际点数前进。'}
+            </p>
+            <div className="targetGrid">
+              {routes.map(({ path, steps, end, points, turns }) => {
+                const { detail, warning } = landing(g, path, !!selected)
+                const guided = steps.length === marked.length && steps.every((step, i) => marked[i] === step)
+                const style = 'soft' + (guided ? ' guided' : '')
+                const range = points.length > 1
+                const info = (
+                  <>
+                    <span>
+                      <b>{range ? points[0] + '～' + points.at(-1) : points[0]} 点</b>
+                      {board[end].name}
+                    </span>
+                    {turns.length > 0 && <small>{turns.join(' → ')}</small>}
+                    <small>{detail}</small>
+                    {warning && <strong className="risk">{warning}</strong>}
+                  </>
+                )
+                if (selected && range)
+                  return (
+                    <div key={path.join('-')} className={style + ' blockedRoll'}>
+                      {info}
+                      <div role="group" aria-label={'选择到' + board[end].name + '的点数'}>
+                        {points.map((n) => (
+                          <button key={n} onClick={() => steer(n, steps)}>
+                            {n} 点
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                return (
+                  <button
+                    key={path.join('-')}
+                    className={style}
+                    onClick={() => {
+                      if (selected) steer(points[0], steps)
+                      else {
+                        mark(steps)
+                        close()
+                      }
+                    }}
+                  >
+                    {info}
+                  </button>
+                )
+              })}
+            </div>
           </div>
         </Modal>
       ) : (
@@ -677,22 +742,16 @@ export default function Match({
                     <p>当前没有可选目标</p>
                   ) : (
                     <b>
-                      {selected.target === 'step'
-                        ? '选择步数，走到岔口再选路'
-                        : selected.target === 'tile'
-                          ? '放在前方哪一格？'
-                          : selected.target === 'rival'
-                            ? '选择对手'
-                            : '选择房产'}
+                      {selected.target === 'tile'
+                        ? '放在前方哪一格？'
+                        : selected.target === 'rival'
+                          ? '选择对手'
+                          : '选择房产'}
                     </b>
                   )}
                   <div className="targetGrid">
                     {possible.map((t) => {
                       const site = sites?.get(t)
-                      const walks = selected.target === 'step' ? paths(g, t) : []
-                      const ends = [...new Set(walks.map((path) => path.at(-1)!))]
-                      const multiple = ends.length > 1
-                      const i = ends[0] ?? t
                       return (
                         <button
                           key={t}
@@ -702,14 +761,13 @@ export default function Match({
                           {selected.target === 'rival'
                             ? g.players[t].name
                             : site
-                              ? site.steps + ' 步 · ' + board[i].name
-                              : ends.length
-                                ? t + ' 步 · ' + (multiple ? '分岔路' : board[i].name)
-                                : board[i].name + ' ' + g.lots[i].level + ' 级'}
+                              ? site.steps + ' 步 · ' + board[t].name
+                              : board[t].name + ' ' + g.lots[t].level + ' 级'}
+                          {key === 'break' && <small>{g.players[g.lots[t].owner].name}</small>}
                           {selected.target !== 'rival' && (
                             <small>
-                              {site?.via ? site.via + ' · ' : ''}
-                              {multiple ? ends.map((j) => board[j].name).join(' / ') : forecast(i, walks[0])}
+                              {site?.via && site.via + ' '}
+                              {cardEffect(g, t, key)}
                             </small>
                           )}
                         </button>

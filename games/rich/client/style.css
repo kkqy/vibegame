@@ -346,6 +346,12 @@ h3 svg {
   bottom: 2%;
   filter: drop-shadow(0 3px 2px #64341045);
 }
+.menuBtn small {
+  display: block;
+  font-size: max(12px, .54em);
+  margin-top: .13em;
+  letter-spacing: normal;
+}
 .menuBtn svg {
   position: absolute;
   right: 7%;
@@ -727,6 +733,37 @@ dialog::backdrop {
 }
 .stat {
   justify-content: space-evenly;
+}
+.resume .row {
+  font-size: .9rem;
+  color: var(--blue);
+  line-height: 1.6;
+}
+.resume .stat {
+  text-align: center;
+  background: #e5f6ff;
+  border-radius: 14px;
+  font-size: .85rem;
+  padding: 10px 0;
+}
+.resume .stat b {
+  display: block;
+  font-size: 1.05rem;
+  color: var(--blue);
+}
+@media (max-height: 425px) {
+  .resume .pad {
+    gap: 9px;
+    padding: 10px 16px;
+  }
+  .resume .stat {
+    padding: 6px 0;
+  }
+  .resume .stat b {
+    display: inline;
+    margin-left: 4px;
+    font-size: .92rem;
+  }
 }
 .profile {
   text-align: center;

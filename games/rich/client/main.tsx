@@ -4,10 +4,12 @@ import { createRoot } from 'react-dom/client'
 import { ArrowLeft, BookOpen, ChevronRight, ChevronsRight, Settings as Gear, Volume2, VolumeX, Play } from 'lucide-react'
 import {
   act,
+  assets,
   autoAction,
   bots,
   createGame,
   moveDuration,
+  priceText,
   type Game,
   type Action,
 } from '../shared/game.ts'
@@ -33,11 +35,25 @@ const settings = (online = false): Settings => ({
   ...(!online && JSON.parse(localStorage.getItem(saveKey('solo-settings')) || '{}')),
   hero: Number(localStorage.getItem(saveKey('hero')) || 0),
 })
+function resumeTurn(g: Game) {
+  if (g.players[0].out) return '观战中'
+  if (g.turn !== 0) return g.players[g.turn].name + '的回合'
+  switch (g.phase) {
+    case 'fork': return '等待选路'
+    case 'land': return g.lots[g.players[0].pos].level ? '等待升级' : '等待购地'
+    case 'shop': return '道具商店'
+    case 'visit': return '挑选礼物'
+    case 'move': return '移动中'
+    case 'next': return '回合结束'
+    default: return '轮到你了'
+  }
+}
 function App() {
   const [view, go] = useState<View>('home')
   const [popup, show] = useState<Popup>('')
   const [user, setUser] = useState<User>({ id: player.id, name: player.name, ...player.profile as Pick<User, 'wins' | 'games'> })
   const [saved, save] = useState<Game | null>(() => JSON.parse(localStorage.getItem(soloKey) || 'null'))
+  const resume = saved?.phase === 'over' ? null : saved
   const [fast, setFast] = useState(localStorage.getItem(saveKey('graphics')) === 'fast')
   const [mute, setMute] = useState(!!prefs.muted)
   const [speed, setSpeed] = useState(Number(localStorage.getItem(saveKey('speed')) || 1))
@@ -114,7 +130,7 @@ function App() {
     return () => clearTimeout(timer)
   }, [saved, view, popup, speed])
   function single() {
-    show(saved && saved.phase !== 'over' ? 'resume' : 'setup')
+    show(resume ? 'resume' : 'setup')
   }
   const popups = {
     '': null,
@@ -153,12 +169,21 @@ function App() {
         busy={online.busy}
       />
     ),
-    resume: saved && (
-      <Modal title="继续上次的冒险" onClose={close}>
+    resume: popup === 'resume' && resume && (
+      <Modal title="继续上次的冒险" kind="resume" onClose={close}>
         <div className="stack pad">
-          <h3>
-            {maps[saved.map].name} · {levels[saved.difficulty ?? 1]} · 第 {saved.round} / {saved.limit} 回合
-          </h3>
+          <div className="row">
+            <Avatar hero={resume.players[0].hero} />
+            <div>
+              <h3>{maps[resume.map].name} · {levels[resume.difficulty]}</h3>
+              <span>第 {resume.round} / {resume.limit} 回合 · {resumeTurn(resume)}</span>
+            </div>
+          </div>
+          <div className="stat">
+            <span>现金<b>{priceText(resume.players[0].cash)}</b></span>
+            <span>房产<b>{resume.lots.filter((lot) => lot.owner === 0).length} 处</b></span>
+            <span>总资产<b>{priceText(assets(resume, 0))}</b></span>
+          </div>
           <button
             className="btn gold"
             onClick={() => {
@@ -252,9 +277,17 @@ function App() {
               <img alt="萌岛大亨" src="/rich/art/logo.webp" width="1250" height="510" fetchPriority="high" />
             </h1>
             <nav>
-              <button className="menuBtn gold" onClick={single}>
+              <button
+                className="menuBtn gold"
+                onClick={single}
+                aria-label="单人游戏"
+                aria-describedby={resume ? 'solo-progress' : undefined}
+              >
                 <Art i={10} />
-                <span>单人游戏</span>
+                <span>
+                  单人游戏
+                  {resume && <small id="solo-progress">继续第 {resume.round} 回合</small>}
+                </span>
                 <ChevronsRight />
               </button>
               <button className="menuBtn blue" onClick={() => go('online')}>

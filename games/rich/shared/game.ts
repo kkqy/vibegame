@@ -232,7 +232,7 @@ function sell(g: Game, i: number) {
   g.lots[i] = { owner: -1, level: 0 }
   note(g, p.name + ' 出售' + boards[g.map][i].name + '，获得 ' + cash, 'coin')
 }
-function pay(g: Game, sum: number, to?: Player) {
+export function pay(g: Game, sum: number, to?: Player) {
   const p = g.players[g.turn]
   // 先按最新成交价变现股票，再折价卖房。
   for (const [z, count] of p.shares.entries()) {
@@ -337,12 +337,15 @@ function move(g: Game, dice: number[], reverse = false) {
   g.phase = 'move'
   note(g, p.name + ' 掷出 ' + dice.join(' + ') + ' 点', 'roll')
 }
+export function lapReward(g: Game) {
+  return 600 + (g.players[g.turn].hero === 0 ? 300 : 0) + (g.map === 0 ? 200 : 0)
+}
 function settle(g: Game) {
   const p = g.players[g.turn],
     tiles = boards[g.map]
   if (!g.reverse && g.path.includes(0)) {
     p.report.laps++
-    const reward = 600 + (p.hero === 0 ? 300 : 0) + (g.map === 0 ? 200 : 0)
+    const reward = lapReward(g)
     p.cash += reward
     if (g.map === 2) p.shields++
     note(g, '经过起点，领取 ' + reward + ' 金币' + (g.map === 2 ? '和护盾' : ''), 'coin')

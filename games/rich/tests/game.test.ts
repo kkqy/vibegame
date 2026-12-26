@@ -13,7 +13,8 @@ import {
 } from '../shared/game.ts'
 import { boards, maps, rounds } from '../shared/world.ts'
 import { giftsFor } from '../shared/encounters.ts'
-import { itineraries, remainingRoute } from '../client/itinerary.ts'
+import { itineraries, remainingRoute, rollRoutes } from '../client/itinerary.ts'
+import { cardEffect, landing, propertyChange } from '../client/forecast.ts'
 import { progress } from '../client/challenge.ts'
 
 const seats = [
@@ -106,6 +107,22 @@ test('路线图按实际距离排列走法，倒退时经过相同路格，越�
   assert.deepEqual(itineraries(0, 33, 0, true)[0].steps, [...routes[0].steps].reverse())
   assert.deepEqual(itineraries(0, 39, 2)[0].steps, [39, 0, 1, 2])
   assert.equal(itineraries(5, 0, 36).length, 6)
+})
+test('同一路障只列一条路线，选较大点数后在岔路改道仍走足点数', () => {
+  const g = createGame(0, 12, seats)
+  g.traps[40] = 'stop'
+  const routes = rollRoutes(g)
+  const blocked = routes.filter((route) => route.end === 40)
+  assert.equal(blocked.length, 1)
+  assert.deepEqual(blocked[0].points, [5, 6])
+  assert.deepEqual(blocked[0].turns, ['灯塔栈桥'])
+  assert.ok(routes.some((route) => route.end === 6))
+  act(g, { type: 'card', index: 0, target: blocked[0].points[1] })
+  act(g, { type: 'settle' })
+  assert.equal(g.remaining, 2)
+  act(g, { type: 'fork', index: 0 })
+  act(g, { type: 'settle' })
+  assert.equal(g.players[0].pos, 6)
 })
 test('沿路引导记住指定支路，转向后按现位置重算，路过目的地后收起', () => {
   const [short, long] = itineraries(0, 0, 33)
@@ -230,11 +247,79 @@ test('购地预览按同色地段加成报价，购买后和变卖后重新计�
   g.phase = 'land'
   const quote = rent(g, 2, 1)
   assert.equal(quote, 396)
+  const buy = propertyChange(g, 2, 0)
+  const first = rent(g, 1)
   act(g, { type: 'buy' })
   assert.equal(rent(g, 2), quote)
+  assert.equal(buy.neighbors, 1)
+  assert.equal(buy.extraRent, rent(g, 1) - first)
+  assert.equal(buy.cash, g.players[0].cash)
+  const sale = propertyChange(g, 1, 0, true)
+  const total = assets(g, 0)
   g.phase = 'roll'
   act(g, { type: 'sell', index: 1 })
   assert.equal(rent(g, 2), 330)
+  assert.equal(sale.extraRent, rent(g, 2) - quote)
+  assert.equal(sale.gain, assets(g, 0) - total)
+})
+test('落点试算依次扣地雷和租金，区分卖股、卖房和破产，保留原局', () => {
+  const g = createGame(0, 12, seats)
+  const p = g.players[0]
+  p.cash = 300
+  p.shares[0] = 1
+  g.traps[1] = 'mine'
+  g.lots[1] = { owner: 1, level: 1 }
+  g.lots[2] = { owner: 0, level: 1 }
+  const before = structuredClone(g)
+  assert.deepEqual(landing(g, [1]), { detail: '地雷 −400 · 租金 −275', warning: '需卖房' })
+  assert.deepEqual(g, before)
+  g.lots[1].owner = 0
+  p.shares[0] = 0
+  assert.deepEqual(landing(g, [1]), { detail: '地雷 −400 · 售价 500', warning: '需卖房 · 还差 300' })
+  g.lots[1].owner = 1
+  p.shares[0] = 1
+  p.shields++
+  assert.equal(landing(g, [1]).warning, '需卖股')
+  p.shields--
+  g.lots[1].level++
+  assert.equal(landing(g, [1]).warning, '会破产')
+  act(g, { type: 'card', index: 0, target: 1 })
+  act(g, { type: 'settle' })
+  assert.ok(p.out)
+})
+test('过起点的护盾与逆行、遥控骰子腾出的空位都计入落点预览', () => {
+  const g = createGame(2, 12, seats)
+  g.lots[1] = { owner: 1, level: 3 }
+  assert.match(landing(g, [0, 1]).detail, /起点 \+900 · 护盾免租/)
+  g.reverse = true
+  assert.equal(landing(g, [0]).detail, '逆行无奖励')
+  const a = createGame(0, 12, seats)
+  a.players[0].hand = ['steer', 'boost', 'shield', 'swap', 'mine', 'stop']
+  assert.equal(landing(a, [1, 2, 3]).detail, '满手牌 +200')
+  assert.equal(landing(a, [1, 2, 3], true).detail, '免费抽卡')
+})
+test('折扣买房的净增值和免费升降级的租金与执行结果一致', () => {
+  const g = createGame(1, 12, seats)
+  const p = g.players[0]
+  p.hero = 1
+  g.phase = 'land'
+  p.pos = 1
+  const buy = propertyChange(g, 1, 0)
+  const before = assets(g, 0)
+  assert.equal(buy.gain, 168)
+  act(g, { type: 'buy' })
+  assert.equal(assets(g, 0), before + buy.gain)
+  g.phase = 'roll'
+  p.hand = ['build']
+  const hammer = cardEffect(g, 1, 'build')
+  act(g, { type: 'card', index: 0, target: 1 })
+  assert.equal(hammer, '租金 330 → ' + rent(g, 1))
+  g.turn = 1
+  g.used = false
+  g.players[1].hand = ['break']
+  const cannon = cardEffect(g, 1, 'break')
+  act(g, { type: 'card', index: 0, target: 1 })
+  assert.equal(cannon, '租金 600 → ' + rent(g, 1))
 })
 test('每回合可交易一次和用卡一次，超额买卖不改变资产，现金不足先卖股', () => {
   const g = createGame(0, 12, seats)

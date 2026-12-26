@@ -1,4 +1,24 @@
 import { boards } from '../shared/world.ts'
+import { paths, targets, type Game } from '../shared/game.ts'
+
+// 障碍后的点数共用同一段走法。遥控骰子仍可选其中任意点数，途中也能改道。
+export function rollRoutes(g: Game) {
+  const dice = targets(g, 'steer')
+  const from = g.players[g.turn].pos
+  return dice.flatMap((n) =>
+    paths(g, n).flatMap((path) => {
+      if (path.length < n) return []
+      const end = path.at(-1)!
+      const points = g.traps[end] ? dice.slice(n - 1) : [n]
+      const steps = [from, ...path]
+      const turns = path.flatMap((next, i) => {
+        const tile = boards[g.map][steps[i]]
+        return tile.exits.length ? [tile.exits[tile.next.indexOf(next)]] : []
+      })
+      return [{ path, steps, end, points, turns }]
+    }),
+  )
+}
 
 // 只列出中途不重复经过同一格的走法。跨越起点的路线同样可以选。
 export function itineraries(map: number, from: number, to: number, reverse = false) {

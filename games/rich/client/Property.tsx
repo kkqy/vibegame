@@ -3,6 +3,7 @@ import * as T from 'three'
 import { LocateFixed } from 'lucide-react'
 import { boards, colors, districts, maps } from '../shared/world.ts'
 import { bonus, cost, priceText, rent, resale, type Game } from '../shared/game.ts'
+import { propertyChange } from './forecast.ts'
 import { rendererFor } from './renderer.ts'
 import { studio } from './models.ts'
 import { building, stages } from './buildings.ts'
@@ -97,6 +98,7 @@ export function Property({
   const l = preview ?? lot.level
   const owner = lot.owner < 0 ? seat : lot.owner
   const bonusRate = bonus(g, index, seat)
+  const sale = sell && lot.owner === seat ? propertyChange(g, index, seat, true) : null
   return (
     <section className="property stack">
       <div className="houseTop">
@@ -146,7 +148,15 @@ export function Property({
         ))}
       </div>
       {bonusRate > 0 && <p>租金已包含同街区加成 +{bonusRate}%</p>}
-      {(locate || (sell && lot.owner === seat)) && (
+      {sale && canSell && (
+        <p className="saleImpact">
+          售后现金 {priceText(sale.cash)} · 总资产减少 {priceText(-sale.gain)}
+          {sale.neighbors > 0 && (
+            <span>同街区另 {sale.neighbors} 处租金合计减少 {priceText(-sale.extraRent)}</span>
+          )}
+        </p>
+      )}
+      {(locate || sale) && (
         <div className="row propertyActions">
           {locate && (
             <button className="soft" onClick={locate}>
@@ -154,7 +164,7 @@ export function Property({
               定位房屋
             </button>
           )}
-          {sell && lot.owner === seat && (
+          {sale && (
             <button className="btn blue" disabled={!canSell} onClick={sell}>
               出售获得 {resale(g, index)} 金币
             </button>
