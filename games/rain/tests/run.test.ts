@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dispatchId, heroes } from '../shared/catalog.ts'
+import { dispatchId, heroes, regions } from '../shared/catalog.ts'
 import { B, ending, passingParcel, rescueWindow, type Run } from '../shared/state.ts'
 import { newRun, step } from '../shared/run.ts'
-import { stationGoal, waypoint } from '../shared/stations.ts'
+import { objective, stationGoal, waypoint } from '../shared/stations.ts'
 import { restoreFrame, snapshot } from '../shared/protocol.ts'
 import { hurt } from '../shared/combat.ts'
 import { mail } from '../shared/mail.ts'
@@ -49,6 +49,7 @@ function clear(s: Run) {
   if(s.stage.partner>=0) {
     assert.equal(s.phase,'boss')
     assert.equal(s.foes.find(f=>f.boss)?.kind,s.stage.partner)
+    assert.equal(objective(s),'击败'+regions[s.stage.partner].boss)
     assert.equal(s.offer,null)
     s.foes.find(f=>f.boss)!.hp=0
     step(s,[])

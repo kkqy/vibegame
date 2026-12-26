@@ -2,6 +2,7 @@ import { regions } from '../shared/catalog.ts'
 import { gems, relics, type Relic } from '../shared/relics.ts'
 import { sounds, trackHeight, type Site } from '../shared/world.ts'
 import type { Run } from '../shared/state.ts'
+import { signalKeeper } from '../shared/stations.ts'
 import { cream, glint, glow, gold, ink, label, line, mint, oval, rect, red, ring, sprite, type Pen } from './pixel.ts'
 
 const pictograms=[
@@ -265,11 +266,13 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
       const active=s.stage.sites[s.station.active]===o
       const lamp=used?mint:active?gold:'#eba4ff'
       if(active && o.value===0) {
-        rect(c,'#38f1e122',-111,-100,222,102)
-        for(const x of [-111,111]) for(let i=0;i<12;i++) rect(c,mint,x,-i*8-t%8,1,4)
-        rect(c,mint,-111,0,222,2)
+        const keeper=signalKeeper(s.players,o)
+        const signal=keeper?mint:gold
+        rect(c,signal+'22',-111,-100,222,102)
+        for(const x of [-111,111]) for(let i=0;i<12;i++) rect(c,signal,x,-i*8-(keeper?t%8:4),1,4)
+        rect(c,signal,-111,0,222,2)
         rect(c,ink,-34,-54,68,6)
-        rect(c,mint,-33,-53,s.station.signal*66/600,4)
+        rect(c,signal,-33,-53,s.station.signal*66/600,4)
       }
       const base=used?'#218781':'#c44140'
       const front=used?'#42bb9c':'#f16751'

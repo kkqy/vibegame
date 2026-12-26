@@ -1,10 +1,12 @@
 import { contracts, heroes, regions, sidearms } from '../shared/catalog.ts'
 import { mail } from '../shared/mail.ts'
+import { pingReadyAt } from '../shared/run.ts'
 import { gems, grades, pairings, relics, tides, type Relic, type Tide } from '../shared/relics.ts'
 import { dangerLevel, living, rescueWindow, threshold, type Player, type Run } from '../shared/state.ts'
 import { objective } from '../shared/stations.ts'
 import { expressRoutes } from '../shared/world.ts'
 import { hintKey, updateTouch } from './input.ts'
+import { interaction } from './guidance.ts'
 import { icon } from './icons.ts'
 import { courier } from './heroes.ts'
 import { relicIcon } from './objects.ts'
@@ -42,6 +44,10 @@ function vitals(p:Player,s:Run) {
 
 function skills(p:Player,slot:number) {
   const h=heroes[p.hero]
+  if(!p.hp) {
+    const status=p.revive?'救援中':p.ping>pingReadyAt?'已呼救':`[${hintKey(slot,9)}] 呼救`
+    return `<div class="rescue">${p.id+1}P · ${status}</div>`
+  }
   return `<div class="skillbar" style="--tint:${h.color}">${[0,p.skill,p.ult,p.cd].map((n,i)=>
     `<div class="ability ${n?'cooling':''}" title="${!i && p.alt?sidearms[p.hero].name:h.skills[i]??'冲刺'}">
       <span>${['普攻','战技','绝技','冲刺'][i]}</span>
@@ -52,6 +58,9 @@ function skills(p:Player,slot:number) {
 export function drawHud(s:Run,local:boolean,id:number,connection:string) {
   const self=s.players.find(p=>p.id===id)??s.players[0]
   const team=local?s.players:[self]
+  const watching=!local && !self.hp?s.players.find(living):undefined
+  const spectate=s.waiting?'等待同伴重连 · '+Math.ceil((rescueWindow-s.waiting)/60)+' 秒':
+    watching?'等待救援 · 观战 '+(watching.id+1)+'P':''
   const map=s.stage
   const region=regions[map.region]
   const danger=dangerLevel(s)
@@ -66,7 +75,7 @@ export function drawHud(s:Run,local:boolean,id:number,connection:string) {
     target+=`<div class="objective race${remaining<=5?' last-call':''}">${expressRoutes[map.sites[route.site].value].title}　${s.express.next} / ${route.rings.length}　${remaining} 秒</div>`
   }
   const other=!local && s.players.length>1?s.players.filter(p=>p!==self).map(p=>`<span style="color:${heroes[p.hero].light}">${p.id+1}P ${living(p)?Math.ceil(p.hp)+' HP':p.online?'倒下':'离线'}</span>`).join(''):''
-  if(settings.touch) updateTouch(local?s.players[0]:self,s.players.length>1)
+  if(settings.touch) updateTouch(self,s.players.length>1,interaction(s,self)?.action??'')
   const location=`<div><span class="gold">${s.drill?'演练':s.detour?'隐藏':s.black?'黑帆 '+s.depth:s.mode==='story'?s.depth+' / 5':'∞ '+s.depth}</span> · ${region.name}</div>
       <div class="clock">${duration(s.t)} <span>潮位 ${Math.floor(danger*10+1)}</span></div>`
   if(location!==lastLocation) {
@@ -84,8 +93,8 @@ export function drawHud(s:Run,local:boolean,id:number,connection:string) {
     <div class="notices">${(intro?s.notices.slice(-1):s.notices).map(n=>`<span style="color:${n.color}">${escape(n.text)}</span>`).join('')}</div>
     ${intro?`<div class="chapter"><b>${map.region>=9?'秘密航线':s.black?'黑帆航线 '+s.depth:s.mode==='story'?'第 '+s.depth+' 章':'无尽航线 '+s.depth}</b>
        <strong>${region.name}</strong><span>${region.line}</span></div>`:''}
-    ${!self.hp && s.phase!=='lost'?`<div class="spectate">${s.waiting?'等待同伴重连 · '+Math.ceil((rescueWindow-s.waiting)/60)+' 秒':'等待队友救援'}</div>`:''}
-    ${settings.hints && !settings.touch && !s.express && s.depth===1 && !s.detour && s.time>211 && s.time<1100 && !bosses.length && s.notices.length<2?
+    ${spectate && s.phase!=='lost'?`<div class="spectate">${spectate}</div>`:''}
+    ${self.hp>0 && settings.hints && !settings.touch && !s.express && s.depth===1 && !s.detour && s.time>211 && s.time<1100 && !bosses.length && s.notices.length<2?
       `<div class="tips">${hintKey(0,0)} / ${hintKey(0,1)} 移动　${hintKey(0,2)} 二段跳　${hintKey(0,4)} 按住射击　${hintKey(0,8)} 交互</div>`:''}`
   if (last===html) return
   last=html

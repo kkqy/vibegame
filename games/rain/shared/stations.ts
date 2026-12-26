@@ -1,19 +1,29 @@
+import { regions } from './catalog.ts'
 import { restore } from './combat.ts'
 import { flying, spawn, spawnNear } from './foes.ts'
 import { collect } from './rewards.ts'
-import { cost, distance, effect, near, notice, type Player, type Run } from './state.ts'
-import { expressRoutes, prize, roll, type Site } from './world.ts'
+import { cost, distance, effect, living, near, notice, type Enemy, type Player, type Run } from './state.ts'
+import { expressRoutes, prize, roll, type Point, type Site } from './world.ts'
 
 export const jobs=['守护信号','追回邮袋','收集邮戳']
 export const stationGoal=(s:Run)=>s.detour?0:s.depth===1?1:2
 
+export function signalKeeper(players:Player[],site:Site) {
+  return players.find(p=>living(p) && near(p,site,111,100))
+}
+
 export function objective(s:Run) {
+  if(s.phase==='boss') return '击败'+s.foes.filter(e=>e.boss && e.hp>0).map(e=>regions[e.kind].boss).join('、')
   const station=s.station
   const site=s.stage.sites[station.active]
   if (s.phase==='clear') return s.solved && !s.detour?'东侧暗门已开启':'回到渡口大钟'
   if (s.detour) return s.solved && !s.found.includes(s.stage.sites.findIndex(o=>o.kind==='altar'))?'取出海底回信':'寻找星盘或敲响大钟'
   if (site) {
-    if(site.value===0) return '守在信号圈内 · '+Math.floor(station.signal/6)+'%'
+    if(site.value===0) {
+      const keeper=signalKeeper(s.players,site)
+      const status=!keeper?'返回信号区':s.players.length>1?(keeper.id+1)+'P 守护中':'守护中'
+      return status+' · '+Math.floor(station.signal/6)+'%'
+    }
     if(site.value===1) return '击败携带邮袋的精英'
     return '收集发光邮戳 · '+(3-station.marks.length)+'/3'
   }
@@ -22,7 +32,7 @@ export function objective(s:Run) {
   return '向东寻找渡口大钟'
 }
 
-export function waypoint(s:Run,p:Player) {
+export function waypoint(s:Run,p:Player):Site|Enemy|Point {
   const {stage,station}=s
   if (station.active>=0) {
     const source=stage.sites[station.active]
@@ -103,7 +113,7 @@ export function advanceJobs(s:Run,allies:Player[]) {
   const site=s.stage.sites[w.active]
   if(!site) return
   if (site.value===0) {
-    const protectedBy=allies.find(p=>near(p,site,111,100))
+    const protectedBy=signalKeeper(allies,site)
     if(!protectedBy) return
     if(w.signal%153===0) {
       spawnNear(s,protectedBy)

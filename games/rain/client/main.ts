@@ -51,7 +51,7 @@ const room=new Connection((type,message)=>{
       lastSave=0
       open('play',true)
     }
-    if(page==='inventory') drawMap(run)
+    if(page==='inventory') drawMap(run,room.id)
   }
 })
 
@@ -65,7 +65,7 @@ function view() {
   rebinding=null
   if(!playing) track('home')
   switch(page) {
-    case 'home':home(!!saved());break
+    case 'home':home(saved());break
     case 'setup':setup(options);break
     case 'daily':daily(options);break
     case 'heroSheet':heroSheet(options.crew[options.slot],options.alts[options.slot]);break
@@ -81,8 +81,8 @@ function view() {
     case 'archive':archive(tab);break
     case 'prologue':intro(part,stack.at(-1)==='archive');break
     case 'help':case 'keys':controls(page==='keys');break
-    case 'pause':pause(run!,onlineGame);break
-    case 'inventory':inventory(run!,onlineGame);break
+    case 'pause':pause(run!,room.lobby?.code);break
+    case 'inventory':inventory(run!,onlineGame?room.id:undefined);break
     case 'play':layer.innerHTML='';offered=false;break
     case 'end':result(run!,onlineGame,room.id===room.lobby?.host,onlineGame?room.id:0);break
     case 'replace':panel('开始新航程','mail','<div class="stack"><p>新航程会覆盖这台设备上未完成的本地航程。</p>'+button('replace','开始新航程','primary','play')+button('back','返回')+'</div>','small');break
@@ -392,6 +392,9 @@ document.addEventListener('input',e=>{
   }
 })
 document.addEventListener('fullscreenchange',toolbar)
+window.addEventListener('resize',()=>{
+  if(page==='inventory') drawMap(run!,onlineGame?room.id:undefined)
+})
 function inactive() {
   clearInput()
   room.input(0)

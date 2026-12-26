@@ -1,13 +1,14 @@
 import { heroes } from '../shared/catalog.ts'
 import { bossMoves, signatures } from '../shared/foes.ts'
-import { waypoint } from '../shared/stations.ts'
-import { focusSite, siteHint } from '../shared/run.ts'
-import { clamp, distance, living, near, passingParcel, type Player, type Run } from '../shared/state.ts'
+import { reviveGoal } from '../shared/run.ts'
+import type { Point } from '../shared/world.ts'
+import { edgeDirection, interaction, routeTarget } from './guidance.ts'
+import { clamp, distance, living, near, type Player, type Run } from '../shared/state.ts'
 import { bot, courier } from './heroes.ts'
 import { enemyArt } from './beasts.ts'
 import { background, particles } from './landscape.ts'
 import { siteArt, tramArt, vaultArt } from './objects.ts'
-import { cream, glint, glow, gold, ink, label, line, mint, noise, oval, rect, red, ring, type Pen } from './pixel.ts'
+import { cream, font, glint, glow, gold, ink, label, line, mint, noise, oval, rect, red, ring, type Pen } from './pixel.ts'
 import { hintKey } from './input.ts'
 import { settings } from './profile.ts'
 import { field } from './ui.ts'
@@ -213,9 +214,9 @@ function actor(c:Pen,s:Run,p:Player,t:number) {
     glow(c,bx,by+8,7,mint)
   }
   if (!p.online || !p.hp) {
-    label(c,!p.online?'离线':'等待救援',x,y-38,red)
-    rect(c,ink,x-18,y-26,36,5)
-    rect(c,mint,x-17,y-25,p.revive*34/74,3)
+    label(c,(p.id+1)+'P '+(!p.online?'离线':p.revive?'救援中':'待救'),x,y+19,red)
+    rect(c,ink,x-18,y+7,36,5)
+    rect(c,mint,x-17,y+8,p.revive*34/reviveGoal,3)
   } else if(s.players.length>1) {
     label(c,(p.id+1)+'P',x,y-44,h.light)
     rect(c,ink,x-14,y-36,28,4)
@@ -232,14 +233,19 @@ const cameras=[{x:0,y:0},{x:0,y:0}]
 const pen=field.getContext('2d',{alpha:false})!
 let mapId=-1, divided=false
 
-function drawView(s:Run,targets:Player[],index:number,left:number,top:number,w:number,h:number,reset:boolean,touch:boolean) {
+function drawView(s:Run,targets:Player[],index:number,left:number,top:number,w:number,h:number,reset:boolean,local:boolean) {
   const c=pen
   c.save()
   c.beginPath()
   c.rect(left,top,w,h)
   c.clip()
   c.translate(left,top)
+  const touch=settings.touch && !divided
   const follow=targets.filter(living)
+  if(!local && !follow.length) {
+    const watching=s.players.find(living)
+    if(watching) follow.push(watching)
+  }
   const party=follow.length?follow:targets
   const cam=cameras[index]
   const centerX=party.reduce((n,p)=>n+p.x+p.vx*.12,0)/party.length
@@ -260,10 +266,11 @@ function drawView(s:Run,targets:Player[],index:number,left:number,top:number,w:n
   const vault=s.stage.vault
   if(vault && vault.x>x-100 && vault.x<x+w+100) vaultArt(c,s,t)
   for (const [i,o] of s.stage.sites.entries()) {
-    if(o.x<x-55 || o.x>x+w+55 || o.y<y-33 || o.y>y+h+100) continue
+    const reach=i===s.station.active?112:55
+    if(o.x<x-reach || o.x>x+w+reach || o.y<y-33 || o.y>y+h+100) continue
     if(s.phase==='boss' && o.kind!=='gate') continue
     if(o.kind==='lamp' && !s.vaultSeen) continue
-    if(o.kind==='cache' && !targets.some(p=>near(p,o,104,93))) continue
+    if(o.kind==='cache' && !party.some(p=>near(p,o,104,93))) continue
     siteArt(c,s,o,t,s.found.includes(i))
   }
   if(s.express) {
@@ -318,79 +325,120 @@ function drawView(s:Run,targets:Player[],index:number,left:number,top:number,w:n
   for(const p of s.players) actor(c,s,p,t)
   projectiles(c,s,t)
   fx(c,s)
+  c.restore()
+  particles(c,s,x,y,w,h,settings.reduced)
+  drawGuidance(c,s,targets,party[0],local,x,y,w,h,t)
+  c.restore()
+}
+
+// 镜头可以跟随仍在战斗的队友，但只有本机实际操控的信使才显示按键。
+function drawGuidance(c:Pen,s:Run,targets:Player[],watch:Player,local:boolean,x:number,y:number,w:number,h:number,t:number) {
+  c.font='12px '+font
+  // 同屏共用一套位置。交互提示先占位，队友标记和方向牌避开已有文字。
+  const labels:{x:number,y:number,width:number}[]=[]
+  function place(u:number,v:number,width:number,direction=1) {
+    while(labels.some(a=>Math.abs(a.x-u)<(a.width+width)/2+2 && Math.abs(a.y-v)<22)) v+=direction*23
+    labels.push({x:u,y:v,width})
+    return v
+  }
+
+  const prompts=new Map<Point,{text:string,keys:string[],height:number}>()
   for(const p of targets) {
     if(!living(p)) continue
-    const key=touch?'交互':hintKey(divided?index:targets.length>1?p.id:0,8)
-    if(p.ride) {
-      const ready=passingParcel(s,p)>=0
-      label(c,ready?'['+key+'] 收件':'邮包 '+s.airmail.length+'/3',p.x,p.y+14,ready?gold:cream)
-      continue
-    }
-    const o=s.phase==='boss'?undefined:focusSite(s,p)
-    const down=s.players.find(q=>!q.hp && q.online && near(p,q,45,39))
-    if(!down&&(!o||s.stage.sites[s.station.active]===o)) {
+    const slot=local?p.id:0
+    const touch=settings.touch && slot===0
+    const cue=interaction(s,p)
+    if(!cue) {
+      const vault=s.stage.vault
       if(vault && !s.vaultSeen && settings.hints && Math.abs(p.x-vault.x)<60 && p.y===vault.y-76) {
-        const key=touch?'下落':hintKey(divided?index:targets.length>1?p.id:0,3)
-        label(c,'['+key+'] 岛下有微光',vault.x,vault.y-33,mint)
+        label(c,'['+(touch?'下落':hintKey(slot,3))+'] 岛下有微光',vault.x-x,vault.y-y-33,mint)
       }
       continue
     }
-    const msg='['+key+'] '+(down?'按住施救':siteHint(s,o!))
-    const ww=Math.min(msg.length*12+14,w-8)
-    const u=clamp(p.x,x+ww/2+3,x+w-ww/2-3)
-    const v=clamp(p.y-(o?.kind==='gate'?105:o?.kind==='station'?72:62),y+59,y+h-28)
-    rect(c,ink+'f2',u-ww/2,v-10,ww,21)
-    rect(c,mint,u-ww/2,v+10,ww)
-    label(c,msg,u,v,cream)
+    let prompt=prompts.get(cue.target)
+    if(!prompt) {
+      prompt={text:cue.text,keys:[],height:cue.height}
+      prompts.set(cue.target,prompt)
+    }
+    if(cue.action) {
+      const key=touch?cue.action:hintKey(slot,8)
+      prompt.keys.push((local && s.players.length>1?(p.id+1)+'P ':'')+'['+key+']')
+    }
   }
-  c.restore()
-  particles(c,s,x,y,w,h,settings.reduced)
-  const rows=[0,0]
+  for(const [at,prompt] of prompts) {
+    const keys=prompt.keys.join('  ')
+    const kw=keys?Math.ceil(c.measureText(keys).width)+9:0
+    const width=kw+Math.ceil(c.measureText(prompt.text).width)+14
+    const fit=Math.min(w-6,width)
+    const u=clamp(at.x-x,fit/2+3,w-fit/2-3)
+    const v=place(u,clamp(at.y-y-prompt.height,31,h-28),fit,-1)
+    c.save()
+    c.translate(Math.round(u),Math.round(v))
+    c.scale(fit/width,1)
+    rect(c,ink+'f2',-width/2,-10,width,21)
+    rect(c,keys?mint:gold,-width/2,10,width)
+    if(keys) label(c,keys,(kw-width)/2+3,0,mint)
+    label(c,prompt.text,kw/2,0,cream)
+    c.restore()
+  }
+
+  function edge(at:Point,name:string,color:string) {
+    const side=edgeDirection(at,x,y,w,h)
+    if(!side) return false
+    const text=name+' '+Math.ceil(distance(at,watch)/10)+'m'
+    const width=Math.ceil(c.measureText(text).width)+23
+    const dx=side==='left'?-1:side==='right'?1:0
+    const dy=side==='up'?-1:side==='down'?1:0
+    const u=dx<0?width/2:dx>0?w-width/2:clamp(at.x-x,w*.3,w*.7)
+    const v=place(u,h*(dy<0?.19:dy>0?.78:.42),width,dy>0?-1:1)
+    rect(c,ink+'eb',u-width/2,v-10,width,19)
+    const sign=dx||dy
+    const ax=u+sign*(width/2-8)
+    for(const d of [-1,1]) line(c,color,ax+3*dx,v+3*dy,ax-2*dx+4*dy*d,v-2*dy+4*dx*d,2)
+    label(c,text,u-sign*6,v,color)
+    return true
+  }
+
+  if(!living(watch)) {
+    const ally=s.players.find(living)
+    if(ally) edge(ally,(ally.id+1)+'P',heroes[ally.hero].light)
+    return
+  }
+  if(s.phase==='boss') {
+    for(const e of s.foes) if(e.boss) {
+      const move=e.move===7?signatures[e.kind]:bossMoves[e.move]
+      edge(e,e.wind?move:'守卫',e.wind?'#ff9094':'#ffccae')
+    }
+  } else {
+    const {aim,name,active}=routeTarget(s,watch)
+    if(active && s.express) edge(s.stage.express!.rings[s.express.next],'金环',gold)
+    if(!edge(aim,name,gold) && !active && !near(aim,watch,35,35)) {
+      const u=aim.x-x
+      const v=clamp(aim.y-y-('kind' in aim && aim.kind==='gate'?101:s.express?56:67)+Math.sin(t*.09)*2,10,h-12)
+      for(const d of [-1,1]) {
+        line(c,ink,u+d*5-1,v-1,u-1,v+4,4)
+        line(c,gold,u+d*5,v,u,v+5,2)
+      }
+    }
+  }
   for(const ally of s.players) {
-    if(!ally.online || ally.hp && !ally.mark) continue
-    const pos=ally.hp?ally.mark!:ally
-    const color=ally.hp?heroes[ally.hero].light:'#ff8188'
+    if(!ally.online) continue
     const who=(ally.id+1)+'P'
-    const u=pos.x-x,v=pos.y-y
-    const side=u<15?-1:u>w-15?1:0
-    if(side) {
-      const row=rows[side>0?1:0]++
-      const yy=Math.round(h*.49)+27+row*18
-      const xx=side>0?w-38:38
-      rect(c,ink+'eb',xx-37,yy-8,74,16)
-      label(c,who+' '+Math.ceil(distance(pos,party[0])/10)+'m',xx-side*4,yy,color)
-      for(const d of [-1,1]) line(c,color,xx+side*29,yy+d*4,xx+side*33,yy,2)
-      if(!ally.hp)glint(c,color,xx-side*32,yy,3)
-    } else if(ally.hp) {
-      const pin=clamp(v-77+Math.sin(t*.09)*2,29,h-39)
-      const px=clamp(u,27,w-27)
-      rect(c,ink,px-15,pin-8,30,16)
-      label(c,who,px,pin,color)
-      for(const d of [-1,1])line(c,color,px+d*5,pin+10,px,pin+15,2)
-      if(v>=0 && v<h) oval(c,color,u,v-2,3,2)
-    } else if(v<34 || v>h-4) {
-      const yy=v<34?55:h-59
-      label(c,who+' 救援',clamp(u,32,w-32),yy,color)
+    if(!ally.hp) {
+      edge(ally,who+' 待救','#ff9197')
+    } else if(ally.mark) {
+      const color=heroes[ally.hero].light
+      const at=ally.mark
+      const text=who+' '+at.title
+      if(edge(at,text,color)) continue
+      const width=Math.ceil(c.measureText(text).width)+10
+      const u=clamp(at.x-x,width/2,w-width/2)
+      const v=place(u,Math.min(h-17,at.y-y+20),width)
+      rect(c,ink+'e8',u-width/2,v-8,width,16)
+      label(c,text,u,v,color)
+      glint(c,color,at.x-x,at.y-y,4)
     }
   }
-  if(s.phase!=='boss') {
-    const aim=waypoint(s,party[0])
-    const side=aim.x<x+15?-1:aim.x>x+w-15?1:0
-    if(side) {
-      const py=Math.round(h*.49)
-      const px=side>0?w-21:20
-      rect(c,ink+'c3',px-20,py-15,41,31)
-      line(c,gold,px-side,py-11,px+4*side,py-6,2)
-      line(c,gold,px+4*side,py-6,px-side,py-1,2)
-      label(c,Math.ceil(Math.abs(aim.x-centerX)/10)+'m',px,py+8,cream)
-    } else if(!near(aim,party[0],35,35) && s.station.active<0) {
-      const px=aim.x-x
-      const py=clamp(aim.y-y-('kind' in aim && aim.kind==='gate'?101:67)+Math.sin(t*.09)*2,18,h-18)
-      line(c,gold,px-5,py,px,py+5,2)
-      line(c,gold,px,py+5,px+5,py,2)
-    }
-  }
-  c.restore()
 }
 
 export function drawPractice(c:Pen,s:Run) {
@@ -423,12 +471,12 @@ export function drawRun(s:Run,local:boolean,id:number) {
   if(divided) {
     const landscape=ratio>1.25
     const cutW=landscape?Math.floor(w/2):w, cutH=landscape?h:Math.floor(h/2)
-    drawView(s,[first],0,0,0,cutW,cutH,reset,false)
-    drawView(s,[other],1,landscape?cutW:0,landscape?0:cutH,cutW,cutH,reset,false)
+    drawView(s,[first],0,0,0,cutW,cutH,reset,local)
+    drawView(s,[other],1,landscape?cutW:0,landscape?0:cutH,cutW,cutH,reset,local)
     if (landscape) rect(pen,ink,cutW-1,0,3,h)
     else rect(pen,ink,0,cutH-1,w,3)
   } else {
-    const focus=local?s.players:[living(first)?first:s.players.find(living)??first]
-    drawView(s,focus,0,0,0,w,h,reset,settings.touch)
+    const focus=local?s.players:[first]
+    drawView(s,focus,0,0,0,w,h,reset,local)
   }
 }

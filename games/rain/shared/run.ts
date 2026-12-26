@@ -87,6 +87,13 @@ export function focusSite(s: Run, p: Player) {
     && !s.found.includes(i) && near(p,o,o.kind==='lamp'?22:34,29))
 }
 
+export const reviveGoal=74
+export const pingReadyAt=210
+
+export function rescueTarget(s:Run,p:Player) {
+  return s.players.find(q=>!q.hp && q.online && near(p,q,45,39))
+}
+
 export function siteCost(s: Run, o: Site) {
   const factor=s.tide==='map'?.5:1
   if (o.kind==='chest') return Math.ceil(cost(s,[0,18,31][o.value])*factor*(1-Math.min(0.72,(s.bag.key??0)*0.12)))
@@ -378,7 +385,7 @@ export function step(s: Run, controls: number[], edges: number[] = []) {
     const pressed = (input & ~p.input) | (edges[p.id]??0)
     p.input = input
     if(p.ping && !--p.ping) delete p.mark
-    if(p.online && (pressed & B.ping) && p.ping<=210) {
+    if(p.online && (pressed & B.ping) && p.ping<=pingReadyAt) {
       const spot=p.hp && !p.ride && s.phase!=='boss'?focusSite(s,p):undefined
       const {x,y}=spot??p
       const title=!p.hp?'请求救援':spot?siteNames[spot.kind]:s.phase==='boss'?'集中攻击':'在此集合'
@@ -402,7 +409,7 @@ export function step(s: Run, controls: number[], edges: number[] = []) {
       choose(s,pressed)
       continue
     }
-    const down = s.players.find(q=>!q.hp && q.online && near(p,q,45,39))
+    const down = rescueTarget(s,p)
     if (p.ride) {
       if (pressed & B.use) {
         const slot=passingParcel(s,p)
@@ -419,7 +426,7 @@ export function step(s: Run, controls: number[], edges: number[] = []) {
     } else if (down && input & B.use) {
       healing.add(down.id)
       down.revive+=1+0.25*(s.bag.wrap??0)
-      if (down.revive>=74) {
+      if (down.revive>=reviveGoal) {
         down.hp=Math.ceil(down.max*0.46)
         down.inv=126
         down.revive=0

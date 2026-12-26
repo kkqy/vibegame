@@ -1,4 +1,6 @@
 import { player } from '#platform/session'
+import { regions } from '../shared/catalog.ts'
+import type { Run } from '../shared/state.ts'
 import { icon, type Icon } from './icons.ts'
 import { drift, wordmark } from './title.ts'
 import { mix } from './audio.ts'
@@ -20,12 +22,15 @@ export function toolbar() {
   const fs=!!document.fullscreenElement
   quick.innerHTML=tool('portal','back','返回游戏大厅')+tool('mute',mix.muted?'mute':'sound',mix.muted?'开启声音':'静音')+tool('fullscreen',fs?'collapse':'expand',fs?'退出全屏':'全屏')
 }
-export function home(resume:boolean) {
+export function home(resume:Run|null) {
   const options:[string,Icon,string][]=[
     ['single','single','单人启程'],['duo','duo','本地双人'],['online','online','联机合作'],
     ['archive','book','航海图鉴'],['settings','gear','游戏设置']
   ]
-  if(resume) options.unshift(['resume','play','继续航程'])
+  if(resume) {
+    const where=regions[resume.stage.region].name
+    options.unshift(['resume','play',`<span>继续航程<small>${resume.players.length===1?'单人':'双人'} · ${where}</small></span>`])
+  }
   layer.innerHTML='<section class="home"><h1 class="wordmark" aria-label="余潮信使">'+
     '<canvas width="426" height="122"></canvas><div class="subtitle"><i></i><span>AFTERTIDE</span><i></i></div></h1>'+
     '<nav class="home-nav">'+options.map(([action,symbol,name],i)=>

@@ -1,4 +1,5 @@
 import { B, type Player } from '../shared/state.ts'
+import { pingReadyAt } from '../shared/run.ts'
 import { keyName, settings } from './profile.ts'
 
 const buttons=[B.left,B.right,B.jump,B.down,B.fire,B.skill,B.ult,B.dash,B.use,B.ping]
@@ -61,11 +62,16 @@ export function touchControls() {
     }
   }
 }
-export function updateTouch(player:Player,team:boolean) {
+export function updateTouch(player:Player,team:boolean,action:string) {
   const keys=surface.children as HTMLCollectionOf<HTMLButtonElement>
+  surface.classList.toggle('down',!player.hp)
   keys[9].hidden=!team
-  for(const [n,frames] of [player.skill,player.ult,player.cd].entries()) {
-    const key=keys[n+5]
+  keys[8].classList.toggle('available',!!action)
+  for(const [i,text] of [[8,action||'交互'],[9,player.hp?'标记':'呼救']] as const) {
+    if(keys[i].textContent!==text) keys[i].textContent=keys[i].ariaLabel=text
+  }
+  for(const [i,frames] of [[5,player.skill],[6,player.ult],[7,player.cd],[9,Math.max(0,player.ping-pingReadyAt)]]) {
+    const key=keys[i]
     const text=frames?(frames/60).toFixed(1):''
     if(key.dataset.wait!==text) key.dataset.wait=text
   }
