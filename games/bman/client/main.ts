@@ -345,7 +345,7 @@ document.addEventListener('click', async e => {
     case 'message': send({op:'say', index:i}); hide(); break
     case 'choose': battle?.pick(i); break
     case 'pause': pauseMenu(); break
-    case 'again': leave(); launchSolo(); break
+    case 'again': chapter = i; leave(); launchSolo(); break
     case 'quit': dialogQuit(); break
   }
 })

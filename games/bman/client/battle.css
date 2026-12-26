@@ -25,6 +25,7 @@
 .stage-title .my-wins { display: none; }
 .stage-title .pixel { width: 2.2rem; height: 2.2rem; }
 .mission { color: #fff7c6; }
+.mission.urgent { background: #ac2141; color: #fff7da; padding: .28em .4em; border-radius: 4px; }
 #timer { font-size: 1.6rem; margin-right: .35rem; }
 .battle .tile { width: 3rem; height: 3rem; min-width: 0; min-height: 0; }
 .battle .tile .pixel { width: 1.2rem; height: 1.2rem; }
@@ -86,6 +87,10 @@
 .star-count { color: var(--gold); font-size: 1.3rem; }
 .result-cat { display: flex; justify-content: center; margin: 0 0 1rem; }
 .result-cat .pixel { width: 6.5rem; height: 6.5rem; animation: float 2s infinite; }
+@media (max-height: 400px) {
+  .over .result-cat { display: none; }
+  .over .stats,.over .actions { margin-top: .8rem; }
+}
 .round-scores { display: grid; gap: .5rem; font: 1.17rem var(--display); }
 .round-scores > div { display: flex; align-items: center; gap: .72rem; }
 .round-scores strong { margin-left: auto; font-weight: 400; white-space: nowrap; }
@@ -108,18 +113,18 @@
 @media (max-height: 650px) {
   .help .shortcuts { display: none; }
 }
-@media (max-aspect-ratio: 5/4), (pointer: coarse), (max-height: 540px) {
+@media (max-aspect-ratio: 5/4), (pointer: coarse), (max-height: 540px), (max-width: 700px) {
   .battle { --board: min(96vw,calc(115dvh - 15rem)); width: 100%; gap: .78rem; padding-inline: 1.2vw; padding-block: max(env(safe-area-inset-top),.65rem) max(env(safe-area-inset-bottom),.85rem); }
   .sidebar.help { display: none; }
   .play-area, .battle-top { width: min(96vw, max(32rem,var(--board))); gap: .5rem; }
   .play-area { flex-direction: column; gap: .78rem; }
   .battle-top { padding: .46rem .65rem; font-size: 1.12rem; min-height: 3.5rem; }
   .stage-title div { flex-direction: column; align-items: flex-start; gap: .19rem; }
-  .stage-title em { font-size: .9rem; }
+  .stage-title em { font-size: 1rem; }
   .stage-title em:has(+ .my-wins) { display: none; }
   .stage-title .my-wins { display: block; }
   .stage-title .pixel { display: none; }
-  .battle .tile { width: 2.8rem; height: 2.8rem; }
+  .battle .tile { width: max(40px,2.8rem); height: max(40px,2.8rem); }
   #timer { font-size: 1.18rem; }
   .sidebar { width: 100%; display: flex; flex-direction: row; align-items: center; justify-content: space-between; padding: .52rem .66rem; }
   .player-head > .pixel { width: 2.25rem; height: 2.25rem; }
@@ -134,13 +139,12 @@
   .board-frame { padding: .19rem; }
 }
 @media (pointer: coarse), (max-width: 700px) {
-  .battle { --board: min(98vw,calc((100dvh - 14rem - min(41vw,22dvh)) * 15 / 13)); touch-action: none; }
+  .battle { --pad: min(41vw,22dvh,14rem); --board: min(98vw,calc((100dvh - 14rem - var(--pad)) * 15 / 13)); touch-action: none; }
   .play-area { width: 98vw; }
   #player-info { max-width: min(96vw,max(32rem,var(--board))); }
   .attributes .cool { display: none; }
   .mobile-bar { display: flex; width: min(92vw,40rem); align-items: center; justify-content: space-between; margin-top: .65rem; }
   .dpad {
-    --pad: min(41vw,22dvh,14rem);
     width: var(--pad); height: var(--pad); position: relative; background: #17193790;
     border-radius: 50%; touch-action: none; box-shadow: inset 0 0 0 .18rem #8691c947;
   }
@@ -169,18 +173,42 @@
   .trigger .pixel { width: 48%; height: 48%; }
   .trigger.pressed { transform: translateY(4px); filter: brightness(1.28); }
 }
-@media (pointer: coarse) and (min-aspect-ratio: 5/4), (max-height: 520px) and (min-aspect-ratio: 5/4) {
-  .battle { --board: min(53vw, calc(115dvh - 6.7rem)); gap: .55rem; }
-  .battle-top { width: max(33rem,var(--board)); min-height: 3.1rem; padding: .19rem .48rem; }
-  .sidebar { position: absolute; right: 1.5vw; top: 7%; width: 20vw; flex-direction: column; gap: .38rem; }
-  .attributes { gap: .42rem; flex-wrap: wrap; justify-content: center; }
+@media (pointer: coarse) and (min-aspect-ratio: 5/4), (max-height: 540px) {
+  .battle { gap: .55rem; }
+  .battle-top { width: min(96vw,max(33rem,var(--board))); min-height: 3.1rem; padding: .19rem .48rem; }
+  .sidebar { flex-direction: column; gap: .38rem; }
+  .attributes { display: grid; grid-template-columns: repeat(2,max-content); gap: .42rem .65rem; }
   .attributes div { font-size: 1rem; }
+}
+@media (min-width: 470px) and (min-aspect-ratio: 5/4) and ((pointer: coarse) or (max-height: 540px)) {
+  .battle { --board: min(53vw, calc(115dvh - 7.2rem)); }
+  .play-area { position: relative; width: 98vw; }
+  .sidebar { position: absolute; right: .5vw; top: 0; width: 21vw; padding: .4rem; }
   .mobile-bar { position: absolute; bottom: max(10%, env(safe-area-inset-bottom)); width: 100%; padding-inline: 2vw; pointer-events: none; }
   .mobile-bar > * { pointer-events: auto; }
   .dpad { --pad: min(20vw,45dvh); }
   .triggers { height: min(32dvh,17vw); gap: .5rem; }
   .trigger { width: min(10.8vw,24dvh); }
   .trigger.dodge { width: min(8.6vw,20dvh); }
+}
+/* 短方屏把状态放在两组按键之间，给棋盘留出整行空间。 */
+@media (max-height: 540px) and ((aspect-ratio < 5/4) or (width < 470px)) {
+  .battle {
+    --pad: min(27vw,27dvh);
+    --board: min(98vw,calc((100dvh - 7.2rem - var(--pad)) * 15 / 13));
+    display: grid; grid-template-columns: var(--pad) 1fr var(--pad);
+    grid-template-rows: auto auto var(--pad); align-content: center; justify-items: center;
+  }
+  .play-area, .mobile-bar { display: contents; }
+  .battle-top, .board-frame { grid-column: 1 / -1; }
+  #player-info { grid-area: 3 / 2; width: min(100%,16rem); padding: .36rem; }
+  .player-head > .pixel { display: none; }
+  .hearts { max-width: none; }
+  .hearts .pixel { width: 1rem; height: 1rem; }
+  .dpad { grid-area: 3 / 1; }
+  .triggers { grid-area: 3 / 3; position: relative; width: var(--pad); height: var(--pad); }
+  .trigger { position: absolute; top: 0; right: 0; width: 58%; font-size: 1rem; }
+  .trigger.dodge { inset: auto auto 0 0; width: 51%; font-size: 1rem; }
 }
 @media (max-width: 650px) {
   .chapter-turn .banner { display: none; }

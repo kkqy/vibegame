@@ -12,7 +12,7 @@ function clock(seconds: number) {
 }
 function localPlayer(g: Game, id: number) { return g.players.find(p => p.id === id)! }
 const heading = (g: Game) => g.mode === 'pvp' ? '第 ' + g.round + ' 回合' :
-  g.mode === 'story' ? '第 ' + g.floor + ' / 12 关' : '第 ' + g.floor + ' 关'
+  g.mode === 'story' ? '第 ' + g.floor + ' / ' + storyLength + ' 关' : '第 ' + g.floor + ' 关'
 function subheading(g: Game) {
   return g.mode === 'pvp' ? '先赢两回合' : g.mode === 'endless' ? mutators[g.modifier] : stageName(g.floor)
 }
@@ -107,10 +107,13 @@ function finish(g: Game, p: Player, host: boolean) {
   const won = pvp ? p.id === g.winner : g.mode === 'story' && g.cleared === storyLength
   const victor = g.players.find(v => v.id === g.winner)
   const title = won ? (pvp ? '竞技胜利' : '群岛重燃') : pvp ? (victor ? escape(victor.name) + ' 获胜' : '平局') : '冒险结束'
-  const story = won && !pvp ? '<p class="tale">' + regions[3].end + '</p>' :
+  const story = won && !pvp ? '<p class="tale">' + regions[g.chapter].end + '</p>' :
     pvp ? '<div class="round-scores">' + g.players.map(v => '<div>' + icon('cat-' + v.cat) + '<span>' + escape(v.name) + '</span><strong>' + v.wins + ' 胜</strong></div>').join('') + '</div>' :
+    g.mode === 'story' ? '<p class="center">止步第 <strong>' + g.floor + '</strong> 关 · ' + stageName(g.floor) + '</p>' :
     '<p class="center">本次冒险通过了 <strong>' + g.cleared + '</strong> 关</p>'
-  const buttons = g.solo ? button('home', '主菜单') + button('again', '再来一局', 'gold') :
+  const retry = g.mode === 'story' && !won ? g.chapter : 0
+  const again = g.mode === 'story' ? '从第 ' + (retry * 3 + 1) + ' 关再战' : '再来一局'
+  const buttons = g.solo ? button('home', '主菜单') + button('again:' + retry, again, 'gold') :
     button('leave', '退出房间') + (host ? button('back', '返回房间', 'gold') : '<span class="sub">等待房主返回房间</span>')
   const scene = won && !pvp ? '<div class="ending"><img src="/common/art/ending.webp" alt="四名伙伴并肩望向重燃的星火灯塔"></div>' :
     '<div class="result-cat">' + icon('cat-' + (victor?.cat ?? p.cat)) + '</div>'
@@ -179,13 +182,16 @@ export function match(root: HTMLElement, initial: Game, id: number, send: (r: Re
       el('team').innerHTML = teamInfo(g, p)
     }
     const boss = g.enemies.find(e => e.kind === 'boss')
+    const seal = g.warnings.find(w => w.kind === 'seal')
     const aim = !p.hp && !g.solo ? '已倒下 · 观战中' :
-      g.mode === 'pvp' ? g.ring ? '边缘正在封锁！' : '封锁倒计时 ' + Math.ceil((g.nextRing - g.now) / TICK) + ' 秒' :
+      seal ? Math.ceil((seal.time - g.now) / TICK) + ' 秒后封圈' :
+      g.mode === 'pvp' ? (g.ring === 5 ? '决胜倒计时 ' : '封圈预警 ') + Math.ceil((g.nextRing - g.now) / TICK) + ' 秒' :
       g.lamps.some(l => !l.lit) ? '爆风点灯　' + g.lamps.filter(l => l.lit).length + ' / 2' :
       boss ? regions[g.chapter].boss + '　' + boss.hp + '/' + boss.maxHp : '剩余怪物　' + g.enemies.length
     if (mission !== aim) {
       mission = aim
       el('mission').textContent = aim
+      el('mission').classList.toggle('urgent', !!seal && p.hp > 0)
     }
     const sec = clock(g.elapsed / TICK)
     if (sec !== clockKey) { el('timer').textContent = sec; clockKey = sec }

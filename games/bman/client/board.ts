@@ -1,6 +1,6 @@
 import { cats } from '../shared/content.ts'
 import { W, H, floorX, floorY, type Game, type Actor, type Enemy, type Player, type Event, type Fire } from '../shared/world.ts'
-import { blastCells } from '../shared/combat.ts'
+import { alerts, dangerous } from '../shared/combat.ts'
 import { sprite, stone, tiles } from './art.ts'
 import { prefs } from './sound.ts'
 
@@ -70,16 +70,18 @@ function scenery(ctx: Context, g: Game) {
   }
 }
 
-function flame(ctx: Context, f: Fire, t: number) {
+function flame(ctx: Context, f: Fire, t: number, danger: boolean) {
   const [center] = f.cells
   const scale = Math.min(1, (t - f.start + 2) / 3, (f.end - t) / 4)
   if (scale <= 0) return
   const isEnemy = f.owner === -1
+  const colors = !danger ? ['#136baf', '#23ece4', '#d3ffff'] :
+    isEnemy ? ['#c32d77', '#fb77bf', '#fff0dd'] : ['#ef4925','#ffb831','#fff9a4']
   for (const c of f.cells) {
     const x = px(c) + 16, y = py(c) + 16
     for (let r = 0; r < 3; r++) {
       const w = Math.ceil((14 - r * 4) * scale)
-      const fill = (isEnemy ? ['#c32d77', '#fb77bf', '#fff0dd'] : ['#ef4925','#ffb831','#fff9a4'])[r]
+      const fill = colors[r]
       const side = !isEnemy && floorY(center) === floorY(c)
       const vert = !isEnemy && floorX(center) === floorX(c)
       const dx = side ? 16 : w, dy = vert ? 16 : w
@@ -88,7 +90,7 @@ function flame(ctx: Context, f: Fire, t: number) {
     }
     for (let i = 0; i < 6; i++) {
       const a = i + t * .77
-      block(ctx, x + Math.sin(a) * 14, y + Math.cos(a) * 15, 3, 3, i % 2 ? '#fff8a9' : '#fc8234')
+      block(ctx, x + Math.sin(a) * 14, y + Math.cos(a) * 15, 3, 3, colors[i % 2 + 1])
     }
   }
 }
@@ -99,7 +101,7 @@ function position(a: Actor, t: number) {
     Math.round(py(a.cell) + (py(a.to) - py(a.cell)) * fraction) + 16]
 }
 
-function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean) {
+function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean, danger = false) {
   const [x, y] = position(p, t)
   const color = cats[p.cat].color
   const walking = t < p.until
@@ -123,6 +125,16 @@ function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean)
     ctx.stroke()
   }
   const dy = y - 31 + Math.round(Math.sin(t * .18))
+  if (danger) {
+    block(ctx, x - 7, dy - 10, 14, 15, '#27142d')
+    block(ctx, x - 4, dy + 5, 8, 2, '#27142d')
+    block(ctx, x - 2, dy + 7, 4, 2, '#27142d')
+    block(ctx, x - 5, dy - 8, 10, 11, '#de243e')
+    block(ctx, x - 2, dy + 3, 4, 2, '#de243e')
+    block(ctx, x - 2, dy - 7, 4, 5, '#fff9aa')
+    block(ctx, x - 2, dy, 4, 2, '#fff9aa')
+    return
+  }
   for (let i = 0; i < 7; i++) block(ctx, x - 6 + i, dy + i, 13 - i * 2, 2, '#191532')
   for (let i = 0; i < 5; i++) block(ctx, x - 4 + i, dy + 1 + i, 9 - i * 2, 1, me ? '#ffed51' : color)
   if (me) block(ctx, x - 3, dy + 1, 7, 1, '#fffedb')
@@ -232,45 +244,49 @@ export function board(canvas: HTMLCanvasElement) {
         draw(ctx, 'bomb', x, y - 19 + wave, 15)
       }
     }
-    for (const w of g.warnings) {
-      const echo = w.kind === 'echo'
-      for (const c of w.cells) {
-        const x = px(c), y = py(c)
-        block(ctx, x + 1, y + 1, 30, 30, echo ? '#ffe49486' : '#d12945aa')
-        if (Math.floor(t / 5) % 2 === 0) {
-          block(ctx, x + 2, y + 2, 28, 2, '#ffdae5')
-          block(ctx, x + 2, y + 28, 28, 2, '#ffdae5')
-        }
-        if (!echo) {
-          block(ctx, x + 14, y + 6, 4, 13, '#ffe6b0')
-          block(ctx, x + 14, y + 21, 4, 4, '#ffe6b0')
-        }
+    const zones = alerts(g, id, prefs.preview)
+    for (const [c, zone] of zones) {
+      const x = px(c), y = py(c)
+      if (!zone.danger) {
+        block(ctx, x + 1, y + 1, 30, 30, '#0fdcd457')
+        block(ctx, x + 11, y + 15, 10, 2, '#b5fff5')
+        continue
       }
-    }
-    if (prefs.preview) for (const b of g.bombs) {
-      if (b.time - t > 33) continue
-      const color = b.time - t < 14 && Math.floor(t / 3) % 2 === 0 ? '#fe534ca8' : '#fba33770'
-      for (const c of blastCells(g, b)) {
-        const x = px(c), y = py(c)
-        block(ctx, x + 1, y + 1, 30, 30, color)
-        block(ctx, x + 14, y + 14, 4, 4, '#fff0afbb')
+      const urgent = zone.time - t < 14
+      const marked = zone.kind !== 'bomb' && zone.kind !== 'echo'
+      const accent = urgent ? '#fff9ce' : '#ffe896'
+      block(ctx, x + 1, y + 1, 30, 30, urgent || marked ? '#e12a39aa' : '#fa792689')
+      const len = urgent ? 10 + Math.round(3 * Math.sin(t * .65)) : 6
+      for (const dx of [2,28]) for (const dy of [2,28]) {
+        block(ctx, x + (dx === 2 ? 2 : 30 - len), y + dy, len, 2, accent)
+        block(ctx, x + dx, y + (dy === 2 ? 2 : 30 - len), 2, len, accent)
       }
+      if (marked) {
+        block(ctx, x + 14, y + 6, 4, 13, accent)
+        block(ctx, x + 14, y + 21, 4, 4, accent)
+      } else block(ctx, x + 14, y + 14, 4, 4, accent)
     }
     for (const b of g.bombs) {
       const x = px(b.cell) + 16, y = py(b.cell) + 15
-      const until = b.time - t
+      const until = (b.trigger ?? b.time) - t
       const pulse = Math.floor(t / (until < 21 ? 2 : 5)) % 2
       shade(ctx, x, y + 12, 25)
       draw(ctx, b.charged || b.boosted ? 'gold' : pulse && until < 25 ? 'hot' : 'charge', x, y - 2, pulse ? 25 : 23, pulse ? 31 : 28)
+      if (b.trigger) draw(ctx, 'bolt', x, y + 1, 16)
       const owner = g.players.find(p => p.id === b.owner)
       block(ctx, x - 12, y + 11, 24, 4, '#211937')
       block(ctx, x - 11, y + 12, Math.max(1, Math.ceil(22 * until / (g.modifier === 'dusk' ? 47 : 66))), 2, owner ? cats[owner.cat].color : '#ffdb36')
     }
-    for (const f of g.fires) flame(ctx, f, t)
+    for (const danger of [false, true]) for (const f of g.fires) {
+      if (dangerous(g.mode, id, f.owner) === danger) flame(ctx, f, t, danger)
+    }
     for (const e of g.enemies) enemy(ctx, e, t, g)
     for (const p of g.players) if (p.hp && p.id !== id) player(ctx, p, t, false, g.phase === 'count')
     const me = g.players.find(p => p.id === id)
-    if (me?.hp) player(ctx, me, t, true, g.phase === 'count')
+    if (me?.hp) {
+      const cell = t * 2 >= me.start + me.until ? me.to : me.cell
+      player(ctx, me, t, true, g.phase === 'count', zones.get(cell)?.danger)
+    }
     for (const e of g.events) effect(ctx, e, t)
     const shake = prefs.shake && g.events.some(e => (e.type === 'blast' || e.type === 'chain' || e.type === 'hurt') && t - e.tick < 6)
     canvas.style.transform = shake ? 'translate(' + Math.round(Math.sin(t * 7) * 3) + 'px,' + Math.round(Math.cos(t * 5) * 2) + 'px)' : ''

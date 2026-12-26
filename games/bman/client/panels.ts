@@ -1,4 +1,4 @@
-import { cats, modes, regions, relics, type Mode, type Relic, tiers } from '../shared/content.ts'
+import { cats, modes, regions, relics, storyLength, type Mode, type Relic, tiers } from '../shared/content.ts'
 import type { Profile, Ranking } from '../shared/protocol.ts'
 import { icon } from './art.ts'
 import { tile, escape } from './menu.ts'
@@ -15,7 +15,7 @@ export function panel(title: string, image: string, body: string, close = 'close
 }
 export function account(profile: Profile, cat: number) {
   return panel(escape(profile.name), 'cat-' + cat, `
-    <div class="stats"><div><b>${profile.stats.cleared} / 12</b>闯关进度</div><div><b>${profile.stats.endless}</b>无尽通关</div><div><b>${profile.stats.wins}</b>竞技获胜</div></div>
+    <div class="stats"><div><b>${profile.stats.cleared} / ${storyLength}</b>闯关进度</div><div><b>${profile.stats.endless}</b>无尽通关</div><div><b>${profile.stats.wins}</b>竞技获胜</div></div>
     <p class="sub center spaced">累计完成 ${profile.stats.games} 局　闯关最高 ${profile.stats.best} 分</p>
     <div class="actions">${button('portal', '返回游戏大厅')}${button('close', '返回', 'gold')}</div>`)
 }
@@ -31,29 +31,44 @@ export function settings() {
 export function catPicker(active: number, locked: number[] = []) {
   return `<div class="cats">${cats.map((c, i) => `<button type="button" class="cat ${i === active ? 'active' : ''}" aria-pressed="${i === active}" data-do="cat:${i}" ${locked.includes(i) ? 'disabled' : ''}>${icon('cat-' + i)}${c.name}</button>`).join('')}</div>`
 }
-export function adventure(profile: Profile, cat: number, story: boolean, chapter: number) {
+function chapters(cleared: number, chapter: number) {
+  const next = Math.floor(cleared / 3) + 1
+  const goal = regions[next] ? '通过第 ' + next * 3 + ' 关解锁' + regions[next].name :
+    cleared < storyLength ? '击败' + regions.at(-1)!.boss + '，点亮灯塔' : '全部章节已通关'
   const cards = regions.map((r, i) => {
-    const locked = i * 3 > profile.stats.cleared
+    const start = i * 3
+    const locked = start > cleared
+    const marks = r.stages.map((name, j) =>
+      `<i class="${start + j < cleared ? 'done' : ''}" title="${name}"></i>`).join('')
     return `<button class="chapter ${i === chapter ? 'active' : ''}" data-do="chapter:${i}" aria-pressed="${i === chapter}" ${locked ? 'disabled' : ''}>
-      <div class="banner land${i}">${locked ? icon('lock') : ''}</div>
-      <span>${r.name}</span><small>第 ${i * 3 + 1}–${i * 3 + 3} 关</small></button>`
+      <div class="banner land${i}">${locked ? icon('lock') : `<div class="marks">${marks}</div>`}</div>
+      <span>${r.name}</span><small>第 ${start + 1}–${start + 3} 关</small></button>`
   }).join('')
-  const body = story ? `
+  return `
     <div class="chapters">${cards}</div>
-    <p class="tale">${regions[chapter].intro}</p>` : `
+    <div class="milestone display"><span>已过 ${cleared}/${storyLength} 关</span>${goal}</div>
+    <p class="tale">${regions[chapter].intro}</p>`
+}
+export function adventure(profile: Profile, cat: number, story: boolean, chapter: number) {
+  const body = story ? chapters(profile.stats.cleared, chapter) : `
     <div class="endless-view">
       <div class="banner land3"></div><div><h3>无尽的长夜</h3><p>灯塔的影子正在蔓延。每过一关，群岛都会变换模样。收集遗物，每三关迎战一位首领，看你能走多远。</p>
       <p class="spaced">最佳纪录　<strong>${profile.stats.endless} 关</strong></p></div>
     </div>`
-  return panel(story ? '闯关冒险' : '无尽模式', story ? 'sword' : 'infinity', body + `
-    <div class="split"><h3>选择出战伙伴</h3><span class="display trait">${cats[cat].name} · ${cats[cat].trait}</span></div>
-    ${catPicker(cat)}
-    <div class="actions">${button('startSolo', story && chapter > 0 ? '从第 ' + (chapter * 3 + 1) + ' 关出发' : '开始冒险', 'gold', 'paw')}</div>
-    <p class="sub center spaced">移动躲开十字爆风，消灭全部怪物即可过关</p>`)
+  const action = story && profile.stats.cleared ? '从第 ' + (chapter * 3 + 1) + ' 关出发' : '开始冒险'
+  return panel(story ? '闯关冒险' : '无尽模式', story ? 'sword' : 'infinity', `
+    <div class="expedition">${body}</div>
+    <div class="team">
+      <div class="split"><h3>选择出战伙伴</h3><span class="display trait">${cats[cat].name} · ${cats[cat].trait}</span></div>
+      ${catPicker(cat)}
+      <div class="actions">${button('startSolo', action, 'gold', 'paw')}</div>
+      <p class="sub center spaced">躲开十字爆风，消灭全部怪物过关</p>
+    </div>`)
 }
 export function guide(index: number) {
   const entries = [
     ['bomb', '放置炸弹', '倒计时结束后，爆风沿十字扩散。石墙挡火，木箱会被炸碎。引爆另一枚炸弹可触发连锁。'],
+    ['bolt', '爆风预警', '闪电标记表示炸弹会提前引爆。橙格变红时就要爆炸，头顶出现感叹号时快离开。合作时，队友的青色爆风不会伤到你。'],
     ['dash', '闪避', '向前冲刺两格，可越过炸弹，短暂无敌。撞到障碍也能原地闪避。冷却 5 秒。'],
     ['wave', '潮汐门', '走进发光的蓝色圆环可瞬间到达另一个圆环。如果出口有炸弹，传送会暂时失效。'],
     ['hot', '火药箱', '带炸弹标记的红色箱子被引燃后，会沿十字再炸 3 格。小心连环爆炸！'],

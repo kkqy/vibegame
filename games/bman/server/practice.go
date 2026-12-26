@@ -1,6 +1,7 @@
 package bman
 
 import (
+	"cmp"
 	"math"
 	"slices"
 )
@@ -109,24 +110,22 @@ func (g *game) practice() {
 		return
 	}
 	risk := map[int]int{}
-	for _, f := range g.Fires {
-		for _, c := range f.Cells {
-			risk[c] = g.Now
+	mark := func(cells []int, at int) {
+		for _, c := range cells {
+			if when, ok := risk[c]; !ok || when > at {
+				risk[c] = at
+			}
 		}
+	}
+	for _, f := range g.Fires {
+		mark(f.Cells, g.Now)
 	}
 	for _, w := range g.Warnings {
-		for _, c := range w.Cells {
-			risk[c] = w.Time
-		}
+		mark(w.Cells, w.Time)
 	}
 	for _, b := range g.Bombs {
-		if b.Time-g.Now > 29 {
-			continue
-		}
-		for _, c := range g.blastCells(b) {
-			if when, ok := risk[c]; !ok || when > b.Time {
-				risk[c] = b.Time
-			}
+		if at := cmp.Or(b.Trigger, b.Time); at-g.Now <= 29 {
+			mark(b.Cells, at)
 		}
 	}
 	for _, bot := range acting {

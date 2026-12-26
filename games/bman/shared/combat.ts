@@ -1,27 +1,25 @@
-import { type Game, type Bomb, W, offsets } from './world.ts'
+import type { Game, Warning } from './world.ts'
 
-// 提前标出炸弹的爆风范围。
-export function blastCells(g: Game, b: Bomb) {
-  const cells = [b.cell]
-  const cards = g.players.find(p => p.id === b.owner)?.cards
-  const pierce = cards?.includes('pierce')
-  for (const d of offsets) {
-    let through = pierce
-    for (let i = 1; i <= b.power; i++) {
-      const c = b.cell + d * i
-      if (g.grid[c] === '#') break
-      cells.push(c)
-      if (g.grid[c] === '!') break
-      if (g.grid[c] === '+') {
-        if (!through) break
-        through = false
-      }
+export function dangerous(mode: Game['mode'], id: number, owner: number) {
+  return mode === 'pvp' || owner === id || owner === -1
+}
+
+// 每格只画一次，队友的安全爆风不能盖住危险区。
+export function alerts(g: Pick<Game, 'mode' | 'now' | 'warnings' | 'bombs'>, id: number, preview: boolean) {
+  type Alert = { time: number, danger: boolean, kind: Warning['kind'] | 'bomb' }
+  const cells = new Map<number, Alert>()
+  function add(area: number[], owner: number, time: number, kind: Alert['kind']) {
+    const danger = dangerous(g.mode, id, owner)
+    const alert = { time, danger, kind }
+    for (const c of area) {
+      const prev = cells.get(c)
+      if (!prev || (danger !== prev.danger ? danger : time < prev.time)) cells.set(c, alert)
     }
   }
-  if (cards?.includes('bloom')) {
-    for (const d of [-W-1, -W+1, W-1, W+1]) {
-      if (g.grid[b.cell + d] !== '#') cells.push(b.cell + d)
-    }
+  for (const w of g.warnings) add(w.cells, w.owner, w.time, w.kind)
+  if (preview) for (const b of g.bombs) {
+    const time = b.trigger ?? b.time
+    if (b.cells && time - g.now <= 33) add(b.cells, b.owner, time, 'bomb')
   }
   return cells
 }

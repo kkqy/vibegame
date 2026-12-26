@@ -44,7 +44,8 @@ func (g *game) input(p *player, dir int, action string) {
 		if g.Modifier == "dusk" {
 			fuse = 47
 		}
-		g.Bombs = append(g.Bombs, bomb{cell, p.ID, g.Now + fuse, p.Fire + 2*bonus(charged), charged, boosted})
+		g.Bombs = append(g.Bombs, bomb{Cell: cell, Owner: p.ID, Time: g.Now + fuse, Power: p.Fire + 2*bonus(charged), Charged: charged, Boosted: boosted})
+		g.forecastDirty = true
 		g.emit("plant", cell, "")
 	case "dash":
 		if g.Now < p.Dash {
@@ -98,8 +99,15 @@ func (g *game) movePlayers() {
 		if dir == -1 {
 			continue
 		}
-		p.Face = dir
 		dest := p.Cell + offsets[dir]
+		// 提前按住转向时，沿原路走过路口前的石柱。松手、原地或前方没有路口时停下。
+		if p.Until == g.Now && dir == p.Dir && dir%2 != p.Face%2 && g.Grid[dest] == "#" {
+			ahead := p.Cell + offsets[p.Face]
+			if g.canEnter(ahead) && g.canEnter(ahead+offsets[dir]) {
+				dir, dest = p.Face, ahead
+			}
+		}
+		p.Face = dir
 		if g.canEnter(dest) {
 			p.walk(g.Now, dest, 7-p.Speed)
 		}
@@ -172,7 +180,7 @@ func (g *game) burning(c int) bool {
 	return slices.ContainsFunc(g.Fires, func(f fire) bool { return slices.Contains(f.Cells, c) })
 }
 
-func (g *game) explode() {
+func (g *game) explode() []fire {
 	for _, w := range g.Warnings {
 		if w.Time > g.Now {
 			continue
@@ -206,6 +214,7 @@ func (g *game) explode() {
 	}
 	g.Warnings = slices.DeleteFunc(g.Warnings, func(w warning) bool { return w.Time <= g.Now })
 	g.Fires = slices.DeleteFunc(g.Fires, func(f fire) bool { return f.End <= g.Now })
+	start := len(g.Fires)
 	// 先移除再扩散，让连锁引爆在同一帧内结算。
 	for {
 		i := slices.IndexFunc(g.Bombs, func(b bomb) bool { return g.Now >= b.Time || g.burning(b.Cell) })
@@ -230,6 +239,39 @@ func (g *game) explode() {
 			g.Warnings = append(g.Warnings, warning{cells, g.Now + 27, "echo", p.ID})
 		}
 		g.emit(kind, b.Cell, "")
+	}
+	return g.Fires[start:]
+}
+
+// 刚结算过的火焰已引爆所在格的炸弹。剩余炸弹只在下一次爆炸或封圈时改变，
+// 按时间跳到这些节点，复用同帧连锁和拆箱顺序。火药箱和回音也会在副本中排队。
+func (g *game) forecast() {
+	if len(g.Bombs) == 0 {
+		return
+	}
+	future := game{Grid: g.Grid, Bombs: slices.Clone(g.Bombs), Warnings: slices.Clone(g.Warnings)}
+	for _, p := range g.Players {
+		future.Players = append(future.Players, new(*p))
+	}
+	for i := range g.Bombs {
+		g.Bombs[i].Trigger, g.Bombs[i].Cells = 0, nil
+	}
+	for len(future.Bombs) > 0 {
+		future.Now = future.Bombs[0].Time
+		for _, b := range future.Bombs {
+			future.Now = min(future.Now, b.Time)
+		}
+		for _, w := range future.Warnings {
+			future.Now = min(future.Now, w.Time)
+		}
+		for _, f := range future.explode() {
+			i := slices.IndexFunc(g.Bombs, func(b bomb) bool { return b.Cell == f.Cells[0] })
+			b := &g.Bombs[i]
+			b.Cells = f.Cells
+			if f.Start < b.Time {
+				b.Trigger = f.Start
+			}
+		}
 	}
 }
 

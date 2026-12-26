@@ -10,6 +10,7 @@ func (g *game) warn(cells []int, delay int) {
 		return
 	}
 	g.Warnings = append(g.Warnings, warning{cells, g.Now + delay, "fire", -1})
+	g.forecastDirty = true
 	g.emit("warn", cells[0], "")
 }
 func (g *game) cast(e *enemy, target int) {
@@ -151,6 +152,7 @@ func (g *game) hazards() {
 			}
 		}
 		g.Warnings = append(g.Warnings, warning{cells, g.Now + 90, "seal", -1})
+		g.forecastDirty = true
 		g.emit("warn", cells[0], "边缘即将封锁")
 		g.NextRing = g.Now + 210
 	}
@@ -259,6 +261,10 @@ func (g *game) step() {
 	g.monsters()
 	g.hazards()
 	g.explode()
+	if g.forecastDirty {
+		g.forecast()
+		g.forecastDirty = false
+	}
 	g.resolveDamage()
 	g.finishStep()
 }

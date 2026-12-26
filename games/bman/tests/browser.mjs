@@ -32,14 +32,38 @@ export async function play({ a, b, home, enter, join }) {
   await cat(a, 'start')
   await a.locator('#board').waitFor()
   await b.locator('#board').waitFor()
-  await b.reload()
+  const [socket] = await Promise.all([b.waitForEvent('websocket'), b.reload()])
   await b.locator('#board').waitFor()
+  const portrait = b.viewportSize()
+  await b.setViewportSize({ width: 568, height: 320 })
+  await b.locator('[data-do=pause]').tap()
+  await b.locator('[data-do=resume]').first().tap()
+  await b.setViewportSize({ width: 320, height: 320 })
+  async function snapshot(match) {
+    const frame = await socket.waitForEvent('framereceived', ({ payload }) => {
+      const msg = JSON.parse(payload)
+      return msg.type === 'game' && match(msg.state)
+    })
+    return JSON.parse(frame.payload).state
+  }
+  await snapshot(g => g.phase === 'play')
+  await b.locator('[data-pad=bomb]').tap()
+  await b.locator('.dpad .d3').tap()
+  await snapshot(g => g.bombs.length === 1 && g.players[1].cell !== g.bombs[0].cell)
+  await b.locator('[data-pad=bomb]').tap()
+  const { bombs } = await snapshot(g => g.bombs.length === 2)
+  assert.equal(bombs[1].trigger, bombs[0].time)
+  assert.ok(bombs[1].cells.some(cell => !bombs[0].cells.includes(cell)))
+  await b.setViewportSize(portrait)
+  await a.keyboard.press('Space')
+  await snapshot(g => g.bombs.some(bomb => bomb.owner === player.id))
+  await cat(a, 'pause')
+  await cat(a, 'quit')
+  await cat(a, 'leave')
+  await b.locator('#result [data-do=leave]').click()
   for (const p of [a, b]) {
-    await cat(p, 'pause')
-    await cat(p, 'quit')
-    await cat(p, 'leave')
     await cat(p, 'home')
     await home(p)
   }
-  console.log('通过爆弹喵队密码房、双人对战和刷新恢复')
+  console.log('通过爆弹喵队密码房、双人对战、刷新恢复和触屏连锁放弹')
 }

@@ -68,12 +68,14 @@ type enemy struct {
 	Sequence int    `json:"sequence"`
 }
 type bomb struct {
-	Cell    int  `json:"cell"`
-	Owner   int  `json:"owner"`
-	Time    int  `json:"time"`
-	Power   int  `json:"power"`
-	Charged bool `json:"charged"`
-	Boosted bool `json:"boosted"`
+	Cell    int   `json:"cell"`
+	Owner   int   `json:"owner"`
+	Time    int   `json:"time"`
+	Power   int   `json:"-"`
+	Charged bool  `json:"charged,omitzero"`
+	Boosted bool  `json:"boosted,omitzero"`
+	Trigger int   `json:"trigger,omitzero"`
+	Cells   []int `json:"cells,omitempty"`
 }
 type fire struct {
 	Cells  []int `json:"cells"`
@@ -133,6 +135,8 @@ type game struct {
 	Drops    []drop                 `json:"drops"`
 	Events   []event                `json:"events"`
 	Serial   int                    `json:"serial"`
+
+	forecastDirty bool
 }
 
 func distance(a, b int) int {

@@ -18,7 +18,10 @@ export type Player = Actor & Member & {
   dir: number, queued: number, cards: Relic[], options: Relic[], chosen: boolean, rerolled: boolean,
 }
 export type Enemy = Actor & { id: number, kind: Foe, frozen: number, attack: number, move: number, sequence: number }
-export type Bomb = { cell: number, owner: number, time: number, power: number, charged: boolean, boosted?: boolean }
+export type Bomb = {
+  cell: number, owner: number, time: number, charged?: boolean, boosted?: boolean,
+  trigger?: number, cells?: number[],
+}
 export type Fire = { cells: number[], owner: number, start: number, end: number, damage: number }
 export type Warning = { cells: number[], time: number, kind: 'seal' | 'fire' | 'echo' | 'barrel', owner: number }
 export type Effect = 'plant' | 'blast' | 'box' | 'dash' | 'hurt' | 'hit' | 'defeat' | 'pickup' | 'warn' | 'revive' | 'clear' | 'chain'

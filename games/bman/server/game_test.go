@@ -1,9 +1,94 @@
 package bman
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
+
+func TestForecastChainAndBarrel(t *testing.T) {
+	const c = 5*width + 6
+	g := newGame("story", []*seat{{member: member{ID: 1}}}, 8, 1, true)
+	p := g.Players[0]
+	p.Cards = []string{"bloom", "pulse"}
+	g.Now = 100
+	for i := c - 5; i <= c+4; i++ {
+		g.Grid[i] = "."
+	}
+	g.Grid[c+2], g.Grid[c-2] = "+", "!"
+	g.Bombs = []bomb{
+		{Cell: c, Owner: 1, Time: 110, Power: 2},
+		{Cell: c + 1, Owner: 1, Time: 150, Power: 3},
+		{Cell: c - 5, Owner: 1, Time: 160, Power: 1},
+	}
+	rng, serial := g.RNG, g.Serial
+	g.forecast()
+	if g.RNG != rng || g.Serial != serial || p.Score != 0 || len(g.Warnings) != 0 || g.Grid[c+2] != "+" || g.Grid[c-2] != "!" {
+		t.Fatal("预警改变了实际战局")
+	}
+	a, b, d := g.Bombs[0], g.Bombs[1], g.Bombs[2]
+	if a.Trigger != 0 || b.Trigger != 110 || d.Trigger != 133 || !slices.Contains(b.Cells, c+4) {
+		t.Fatal("未计入同帧拆箱后扩散或延时火药箱引爆")
+	}
+	g.Now = 110
+	first := g.explode()
+	if len(first) != 2 || !slices.Equal(a.Cells, first[0].Cells) || !slices.Equal(b.Cells, first[1].Cells) {
+		t.Fatal("预警与实际连锁范围不同")
+	}
+	g.Now = 133
+	second := g.explode()
+	if len(second) != 1 || !slices.Equal(d.Cells, second[0].Cells) {
+		t.Fatal("火药箱连锁与预警范围不同")
+	}
+}
+
+func TestForecastAfterWarningAndSeal(t *testing.T) {
+	g := newGame("pvp", []*seat{{member: member{ID: 1}}, {member: member{ID: 2}}}, 8, 1, false)
+	g.Now, g.Phase = 100, "play"
+	p := g.Players[0]
+	g.input(p, -1, "bomb")
+	g.step()
+	g.warn([]int{p.Cell}, 25)
+	g.step()
+	if g.Bombs[0].Trigger != 126 {
+		t.Fatal("新增火焰预警应提前引爆炸弹")
+	}
+	g.Warnings = append(g.Warnings, warning{[]int{p.Cell}, 126, "seal", -1})
+	g.forecast()
+	if g.Bombs[0].Cells != nil || g.Bombs[0].Trigger != 0 || p.HP != 2 {
+		t.Fatal("同帧封圈应取消炸弹预警，不能提前淘汰玩家")
+	}
+}
+
+func TestEarlyTurnAtPillar(t *testing.T) {
+	g := newGame("pvp", []*seat{{member: member{ID: 1}}}, 8, 1, false)
+	g.Now, g.Phase = 100, "play"
+	p := g.Players[0]
+	start := p.Cell
+	g.input(p, 1, "")
+	g.movePlayers()
+	g.input(p, 2, "")
+	g.Now = p.Until
+	g.movePlayers()
+	if p.To != start+2 {
+		t.Fatal("提前按住下方应沿原方向经过石柱")
+	}
+	g.Now = p.Until
+	g.movePlayers()
+	if p.To != start+2+width {
+		t.Fatal("应在紧邻路口转弯")
+	}
+	p.stand(start)
+	g.input(p, 1, "")
+	g.movePlayers()
+	g.input(p, 2, "")
+	g.input(p, -1, "")
+	g.Now = p.Until
+	g.movePlayers()
+	if p.To != start+1 {
+		t.Fatal("松手后不应再自动前进")
+	}
+}
 
 func TestChainReaction(t *testing.T) {
 	const c = 6*width + 7
