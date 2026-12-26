@@ -1,0 +1,241 @@
+import { signatures } from '../game/foes.ts'
+import { contracts, difficulties, dispatches, endings, heroes, modes, monsters, regions, sidearms, weather } from '../game/catalog.ts'
+import { farewells, mail, prologue } from '../game/mail.ts'
+import { combos, gems, grades, pairings, relicIds, relics, tides, type Bag, type Relic } from '../game/relics.ts'
+import { objective } from '../game/stations.ts'
+import { melody } from '../game/run.ts'
+import { expressRoutes, trackHeight } from '../game/world.ts'
+import { ending, type Run } from '../game/state.ts'
+import { creature, guardian, guardNotes } from './beasts.ts'
+import { itemImage, itemImages } from './hud.ts'
+import { icon } from './icons.ts'
+import { cream, glint, gold, mint, rect } from './pixel.ts'
+import { book, drillRecord, duration } from './profile.ts'
+import { button, panel } from './screens.ts'
+import { escape, layer } from './ui.ts'
+
+function relicRow(item:Relic,bag?:Bag) {
+  const [name,desc,g]=relics[item]
+  const links=bag?pairings(bag,item).map(([title,a,b])=>
+    `<p class="match">搭配${relics[a===item?b:a][0]} → ${title}</p>`).join(''):''
+  return `<div class="entry"><div class="token" style="border-color:${gems[g]}">${itemImage(item)}</div><div>
+    <h3 style="color:${gems[g]}">${name} <small>${bag?'×'+bag[item]:grades[g]}</small></h3><p>${desc}</p>${links}</div></div>`
+}
+
+function synergy(active:string[],all=false) {
+  return combos.filter(c=>all||active.includes(c[0])).map(([title,a,b,desc])=>
+    `<div class="entry"><div><h3>${active.includes(title)?icon('check'):''}${title}</h3><small>${relics[a][0]} ＋ ${relics[b][0]}</small><p>${desc}</p></div></div>`).join('')
+}
+
+const achievements=()=>[
+  ['整装出发','解锁六名信使的全部武器',book.mastery.length===heroes.length],
+  ['第一封信','完成一趟航程',book.runs>=1],
+  ['青铜钟声','击败一位守卫',book.bosses>=1],
+  ['萤火接力','完成三条专递路线 · '+expressRoutes.map((v,i)=>(book.races & 1<<i?'✓ ':'')+v.title).join('、'),book.races===7],
+  ['保管员','开启 20 个补给箱',book.chests>=20],
+  ['远岸来客','抵达第五段航路',book.areas.includes(8)],
+  ['漂流瓶','发现一处秘密',book.secrets>=1],
+  ['重逢','完成一次队友救援',book.rescues>=1],
+  ['行家','收集 24 种遗物',book.relics.length>=24],
+  ['新搭档','触发任意遗物组合',book.combos.length>0],
+  ['海洋学家','记录全部 16 种潮兽',book.foes.length===16],
+  ['双星守望','在无尽模式突破双守卫，抵达第十一段',book.best>=11],
+  ['世界尽头','在无尽模式抵达第十段',book.best>=10],
+  ['黄昏值班员','达成结局「晚安，灯塔」',book.regularEnding],
+  ['海底的声音','带着回信抵达灯塔',book.otherEnding||book.chartEnding],
+  ['笔友','从每片海域寄出至少一封回信',new Set(book.replies.map(n=>Math.floor(n/2))).size===mail.length],
+  ['另一种回答','读到全部 '+mail.length*2+' 种回音',book.replies.length===mail.length*2],
+  ['特别来信','通关任意剧情特派',book.stamps.length>0],
+  ['不休的信使','通关七种不同的剧情特派',book.stamps.length===dispatches.length-1],
+  ['逐浪','征服一段黑帆航线',book.sails>0],
+  ['给所有人','为回信画上完整的航线',book.chartEnding],
+  ['邮路绘师','发现所有海域',book.areas.length===regions.length],
+  ['传灯人','让六名信使都完成剧情',book.heroes.length===heroes.length],
+  ['黄金年代','累计击败 1,000 个敌人',book.kills>=1000],
+  ['失物招领','集齐 '+relicIds.length+' 件遗物',book.relics.length===relicIds.length]
+] as const
+
+function storyArt(index:number) {
+  return `<div class="story-art" style="--row:${index*100/3}%" aria-hidden="true"></div>`
+}
+
+export function intro(part:number,replay:boolean) {
+  const [title,opening,line,next]=prologue[part]
+  const last=part===prologue.length-1
+  panel('序章 · 无址信','mail',`<div class="intro">
+    ${storyArt(0)}
+    <div class="section-title"><h3>${title}</h3><small>${part+1} / ${prologue.length}</small></div>
+    <p>${opening}</p><p>${line}</p>
+    <div class="foot-actions">
+      ${part?button('turn:'+(part-1),'上一页','','back'):''}
+      ${!last && !replay?button('depart','跳过'):''}
+      ${button(last?(replay?'back':'depart'):'turn:'+(part+1),last && replay?'返回图鉴':next,'primary',last?'check':'next')}
+    </div></div>`,'medium')
+}
+
+export function archive(section=0) {
+  const badges=achievements()
+  const titles=['航程记录','遗物','组合','海域','潮兽','勋章','守卫']
+  const guards=new Set([0,...book.areas])
+  const counts=['',book.relics.length+'/'+relicIds.length,book.combos.length+'/'+combos.length,book.areas.length+'/'+regions.length,book.foes.length+'/'+monsters.length,badges.filter(b=>b[2]).length+'/'+badges.length,guards.size+'/'+regions.length]
+  const nav=titles.map((name,i)=>button('archive:'+i,name,i===section?'active':'')).join('')
+  let content=''
+  const stats=[
+    ['结束航程',book.runs],['送达灯塔',book.victories],['无尽最远',book.best+' 段'],['最快送达',book.fastest?duration(book.fastest):'—'],
+    ['击败潮兽',book.kills],['击败守卫',book.bosses],['打开补给箱',book.chests],['队友救援',book.rescues],['发现秘密',book.secrets]
+  ]
+  const unknown=`<div class="entry unseen">${icon('lock')}<span>尚未发现</span></div>`
+  if(section===0) {
+    content=`<div class="records">${stats.map(([k,v])=>`<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>
+      <div class="entries"><button class="story-record" data-action="prologue">${storyArt(0)}<h3>序章 · 无址信 ${icon('play')}</h3><p>从那封多出来的信读起。</p></button>${endings.map(([name,text],i)=>[book.regularEnding,book.otherEnding,book.chartEnding][i]?
+        `<div class="story-record">${storyArt(i+1)}<h3>${name}</h3><p>${text}</p></div>`:unknown).join('')}</div>`
+  } else {
+    let rows=''
+    if(section===1) {
+      const seen=book.relics.map(item=>relicRow(item)).join('')
+      rows=seen+unknown.repeat(relicIds.length-book.relics.length)
+    }
+    if(section===2) rows=synergy(book.combos,true)
+    if(section===3) rows=regions.map((r,i)=>book.areas.includes(i)?
+      `<div class="entry region"><div class="thumb" style="background-image:url(${'art/'+['shore','storm','beyond'][Math.floor(i/4)]+'.png'});background-position:${i%2*100}% ${i%4>1?100:0}%"></div>
+      <div><h3>${r.name} <small>${r.boss}</small></h3><p>${book.diary.includes(i)?r.log:'找到出发地高台上的来信以阅读。'}</p>
+      ${mail[i].replies.map(([answer,,echo],j)=>book.replies.includes(i*2+j)?`<p class="echo">「${answer}」<br>${echo}</p>`:'').join('')}</div></div>`:unknown).join('')
+    if(section===4) rows=monsters.map(([name,desc],i)=>book.foes.includes(i)?
+      `<div class="entry"><canvas width="42" height="42" data-foe="${i}"></canvas><div><h3>${name}</h3><p>${desc}</p></div></div>`:unknown).join('')
+    if(section===5) rows=badges.map(([name,goal,has])=>`<div class="entry badge ${has?'earned':''}">${icon(has?'star':'lock')}<div><h3>${name}</h3><p>${goal}</p></div></div>`).join('')
+    if(section===6) rows=regions.map((r,i)=>guards.has(i)?
+      `<button class="entry guard" data-action="drill:${i}">
+        <canvas width="124" height="100" data-guard="${i}"></canvas>
+        <div><h3>${r.boss} <small>${r.name}</small></h3><p>狂潮 · ${signatures[i]}</p>
+        <span>${icon('play')} 单人演练</span></div></button>`:unknown).join('')
+    content=`${section===6?'<p class="drill-tip">到访海域即可解锁对应守卫。演练只记录最快时间，不影响航程和武器解锁。</p>':''}<div class="entries">${rows}</div>`
+  }
+  panel('航海图鉴','book',`<div class="seg chapters">${nav}</div>
+    <div class="rack"><div class="section-title"><h3>${titles[section]}</h3><small>${counts[section] || '保存在此设备'}</small></div>
+    ${content}</div>`,'wide archive')
+  itemImages(layer)
+  for(const el of layer.querySelectorAll<HTMLCanvasElement>('.guard canvas')) {
+    const c=el.getContext('2d')!
+    const kind=Number(el.dataset.guard)
+    c.translate(62,72)
+    guardian(c,{kind,hit:0,wind:0,phase:1},0)
+  }
+  for(const el of layer.querySelectorAll<HTMLCanvasElement>('[data-foe]')) {
+    const c=el.getContext('2d')!
+    c.translate(20,34)
+    creature(c,Number(el.dataset.foe),0)
+  }
+}
+
+export function inventory(s:Run,network:boolean) {
+  const stage=s.stage
+  if(s.drill) return panel('演练提示','book',`<div class="stack">
+    <h3>${regions[stage.region].boss} · ${signatures[stage.region]}</h3>
+    <p>守卫剩一半生命时进入狂潮。${guardNotes[stage.region]}</p>
+    ${button('continue','继续演练','primary','play')}</div>`,'small')
+  const [quest,desc,goal]=contracts[stage.contract]
+  const relics=(Object.keys(s.bag) as Relic[]).map(i=>relicRow(i,s.bag)).join('')
+  const sail=stage.sites.find(o=>o.kind==='sail')
+  const race=stage.express
+  const note=!s.detour && (s.progress||s.solved||s.readNote) ? melody(s) : ''
+  panel('航线与背包','book',`<div class="section-title"><h3>${regions[stage.region].name} · ${weather[stage.weather][0]}</h3>
+    <span>${network?'联机中 · 战斗继续':'航程暂停'}</span></div>
+    ${s.rule?`<p class="daily-effect">特派 · ${dispatches[s.rule].join('　')}</p>`:''}
+    ${s.tide?`<p class="daily-effect">${tides[s.tide].join(' · ')}　至下一座灯塔</p>`:''}
+    ${s.stage.partner>=0?`<p>双守卫 · ${regions[s.stage.region].boss} 与 ${regions[s.stage.partner].boss}</p>`:''}
+    <canvas id="map" width="804" height="134"></canvas>
+    <div class="legend"><span>信使</span><span>渡口</span><span>补给</span><span>音钟 / 星盘</span><span>邮站</span><span>滑索</span></div>
+    <p>${s.phase==='boss'?'击败守卫':objective(s)}${!s.detour && s.phase==='roam'?'　·　点亮三座邮站可获得史诗或传说遗物':''}</p>
+    ${s.phase==='clear' && sail?`<p>左侧高台 · 黑帆前往${regions[sail.value].name}，潮位更高，起点可拿史诗补给。</p>`:''}
+    ${race && !s.found.includes(race.site)?`<p class="daily-effect">萤火专递 · ${expressRoutes[stage.sites[race.site].value].title}　${s.express?'穿过金环可恢复冲刺和一次空中跳跃，队友可以接力。':'在高台的萤火旗接单，限时穿环可得史诗或传说遗物。'}</p>`:''}
+    ${s.airmail.length?`<p>空中邮路 · 已收 ${s.airmail.length} / 3 只邮包${s.airmail.length<3?'，可乘反向滑索补收。':'，奖励已送达。'}</p>`:''}
+    <p>${quest} · ${desc}　${s.charge?'已完成':s.quest+' / '+goal}　${note?'潮音谱 · '+note:''}</p>
+    ${s.vaultSeen||s.charts||s.letters?`<p>星图 ${Math.min(s.charts,3)} / 3　·　海底回信 ${s.letters} 封${s.vaultSeen&&s.lights!==15?'　·　藏星舱内的四盏灯彼此相连。':''}</p>`:''}
+    <div class="rack pack"><h3>携带遗物　${Object.keys(s.bag).length} 种</h3>
+    ${relics?'<div class="entries">'+synergy(s.stats.combos)+relics+'</div>':'<p>打开补给箱或完成委托以获得遗物。</p>'}</div>`,'wide')
+  itemImages(layer)
+  drawMap(s)
+}
+
+export function drawMap(s:Run) {
+  const el=layer.querySelector<HTMLCanvasElement>('#map')
+  if(!el) return
+  const c=el.getContext('2d')!
+  const sx=(el.width-26)/s.stage.width
+  const sy=.242
+  c.clearRect(0,0,el.width,el.height)
+  for(const p of s.stage.ground) if(p.kind!=='cave') rect(c,p.kind==='ground'?'#b3c9ce':'#638693',p.x*sx+13,p.y*sy,p.w*sx,p.kind==='ground'?4:2)
+  const track=s.stage.track
+  for(let x=track[0].x;x<track[1].x;x+=1/sx) rect(c,'#74caff',13+x*sx,sy*(trackHeight(track,x)-37),2,2)
+  for(const [i,o] of s.stage.sites.entries()) {
+    if(s.found.includes(i)) continue
+    const color=o.kind==='tram'?'#74caff':o.kind==='bell'||o.kind==='lens'?mint:o.kind==='station'?'#ea9cff':o.kind==='gate'?'#fb8868':['chest','shop'].includes(o.kind)?gold:''
+    if(o.kind==='lamp' && s.vaultSeen) rect(c,s.lights & 1<<o.value?mint:'#8f6e65',10+sx*o.x,sy*o.y-1,6,6)
+    if(color) rect(c,color,10+sx*o.x,sy*o.y-8,6,6)
+  }
+  const post=s.stage.express
+  if(post && !s.found.includes(post.site)) {
+    const flag=s.stage.sites[post.site]
+    const x=flag.x*sx+13,y=flag.y*sy
+    rect(c,cream,x-1,y-18,2,19)
+    rect(c,gold,x,y-18,11,7)
+    if(s.express) for(const [i,mark] of post.rings.entries()) {
+      if(i<s.express.next) continue
+      glint(c,i===s.express.next?gold:mint,mark.x*sx+13,mark.y*sy-5,i===s.express.next?8:4)
+    }
+  }
+  for(const p of s.players) {
+    const color=heroes[p.hero].color
+    if(p.mark && p.online) {
+      const u=p.mark.x*sx+13,v=p.mark.y*sy
+      rect(c,cream,u,v-19,2,19)
+      rect(c,color,u+2,v-19,12,8)
+    }
+    const x=p.x*sx+13,y=p.y*sy-10
+    glint(c,p.online?cream:'#667d89',x,y,6)
+    if(!p.hp) {
+      rect(c,'#ff696e',x-5,y-1,11,3)
+      rect(c,'#ff696e',x-1,y-5,3,11)
+    } else rect(c,color,x-2,y-2,5,5)
+  }
+}
+
+export function pause(s:Run,network:boolean) {
+  if(s.drill) return panel('演练暂停','pause',`<div class="stack">
+    <h3>${regions[s.stage.region].boss} · ${difficulties[s.difficulty].name}</h3>
+    ${button('continue','继续演练','primary','play')}${button('retry','再练一次','','port')}
+    ${button('inventory','演练提示','','book')}${button('settings','游戏设置','','gear')}
+    ${button('drillBack','返回守卫图鉴','','back')}</div>`,'small')
+  panel(network?'游戏菜单':'航程暂停','pause',`<div class="stack"><p>${modes[s.mode]} · ${regions[s.stage.region].name} · ${duration(s.t)}
+    <br>种子 ${escape(s.seed)}${s.rule?' · '+dispatches[s.rule][0]:''}${network?'<br>联机战斗仍在继续。':''}</p>
+    ${button('continue','继续航程','primary','play')}${button('inventory','地图与背包','','book')}${button('settings','游戏设置','','gear')}
+    ${button('help','操作指南')}${button(network?'leave':'saveExit',network?'退出房间':'保存并返回标题','','back')}</div>`,'small')
+}
+
+export function result(s:Run,network:boolean,host:boolean,id:number) {
+  const won=s.phase==='won'
+  const [name,text]=endings[ending(s)]
+  const self=s.players.find(p=>p.id===id)??s.players[0]
+  if(s.drill) {
+    const k=s.stage.region
+    return panel(won?'演练成功':'演练结束',won?'star':'port',`<div class="stack">
+      <h3>${regions[k].boss} · ${difficulties[s.difficulty].name}</h3>
+      <p>${self.name} · ${self.alt?sidearms[self.hero].name:heroes[self.hero].skills[0]}</p>
+      <div class="records">
+        <div>本次用时<strong>${(s.t/60).toFixed(2)} 秒</strong></div>
+        <div>造成伤害<strong>${Math.round(self.damage)}</strong></div>
+        <div>最快击败<strong>${drillRecord(k,s.difficulty,self.hero,!!self.alt)}</strong></div>
+      </div>
+      <p>${signatures[k]} · ${guardNotes[k]}</p>
+      <div class="foot-actions">${button('drillBack','返回守卫图鉴','','back')}${button('retry','再练一次','primary','play')}</div>
+      </div>`,'medium','drillBack')
+  }
+  panel(won?name:'航程中断',won?'mail':'port',`<div class="stack end">
+    ${won?`${storyArt(ending(s)+1)}<p>${text}</p><p class="epilogue">${farewells[self.hero]}</p>`:`<p>${regions[s.stage.region].name}的潮水淹没了邮路。豆灯把信收进防水袋，等着下一次出发。</p>`}
+    <div class="records">${[['航程',s.depth+' 段'],['用时',duration(s.t)],['击败',s.kills],['守卫',s.bosses],['秘密',s.secrets],['遗物',Object.values(s.bag).reduce((a,b)=>a+b,0)]].map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('')}</div>
+    ${s.players.map(p=>`<p>${escape(p.name)} · ${p.alt?sidearms[p.hero].name:heroes[p.hero].skills[0]}　伤害 ${Math.round(p.damage)}　击败 ${p.kills}　救援 ${p.rescues}</p>`).join('')}
+    <p>种子 ${escape(s.seed)}${s.rule?' · '+dispatches[s.rule][0]:''}${network&&!host?' · 等待房主返回准备室':''}</p>
+    <div class="foot-actions">${button(network?'leave':'home',network?'退出房间':'返回标题','','back')}
+    ${network?(host?button('again','返回准备室','primary','online'):''):button('retry','重新出发','primary','play')}</div>
+    </div>`,'medium','resultBack')
+}

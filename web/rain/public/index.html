@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0a1a29">
+  <title>余潮信使 · AFTERTIDE</title>
+  <link rel="icon" href="stamp.svg">
+  <link rel="preload" as="image" href="art/dusk.png">
+  <link rel="stylesheet" href="pixel.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <script id="player" type="application/json">{{.}}</script>
+  <div id="title-scene" aria-hidden="true"><canvas id="wind"></canvas></div>
+  <canvas id="game" hidden aria-label="游戏画面"></canvas>
+  <div id="hud" hidden></div>
+  <main id="layer"></main>
+  <div id="quick"></div>
+  <div id="touch"></div>
+  <div id="toast" role="status"></div>
+  <script type="module" src="game.js"></script>
+</body>
+</html>

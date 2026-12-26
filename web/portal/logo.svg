@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 154 32">
+  <title>Vibe Game</title>
+  <defs>
+    <path id="vibe" fill-rule="evenodd" d="M4 4h5v12h2v4h2v-4h2V4h5v13h-2v4h-2v3H8v-3H6v-4H4z M22 4h6v20h-6z M31 4h13v2h2v7h-2v2h2v7h-2v2H31z M36 8v4h5V8z M36 16v4h5v-4z M49 4h14v4h-9v4h8v4h-8v4h9v4H49z"/>
+    <path id="game" fill-rule="evenodd" d="M75 4h13v4H78v12h5v-4h-3v-4h8v12H75v-2h-2V6h2z M91 24V10h2V6h2V4h8v2h2v4h2v14h-5v-5h-6v5z M96 15h6v-5h-2V8h-2v2h-2z M110 24V4h6v3h2v3h2V7h2V4h6v20h-5V12h-1v3h-2v3h-2v-3h-2v-3h-1v12z M131 4h14v4h-9v4h8v4h-8v4h9v4h-14z"/>
+    <g id="all"><use xlink:href="#vibe"/><use xlink:href="#game"/></g>
+  </defs>
+  <g transform="translate(5 0) skewX(-10)">
+    <g fill="#111630" stroke="#111630" stroke-width="4">
+      <use xlink:href="#all" y="4"/><use xlink:href="#all"/>
+    </g>
+    <use xlink:href="#vibe" y="3" fill="#7181d0"/>
+    <use xlink:href="#game" y="3" fill="#d5693a"/>
+    <use xlink:href="#vibe" fill="#fffce9"/>
+    <use xlink:href="#game" fill="#ffdc65"/>
+  </g>
+</svg>

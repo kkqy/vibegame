@@ -1,0 +1,230 @@
+.practice .gameTop {
+  justify-content: space-between;
+  gap: 6px;
+}
+.practice .gameTop .mapName {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-direction: row;
+  background: #fffdf5;
+  justify-content: center;
+  padding: 6px 16px;
+  font-size: 17px;
+}
+.practice .safe {
+  bottom: calc(var(--bottom) + 142px);
+}
+.practice .score {
+  pointer-events: none;
+}
+.practiceCard {
+  position: absolute;
+  width: max-content;
+  max-width: min(695px, 96vw);
+  display: flex;
+  left: 50%;
+  translate: -50%;
+  bottom: calc(var(--bottom) + 12px);
+  align-items: center;
+  gap: 14px;
+  padding: 12px 19px;
+}
+.practiceCard h3 {
+  margin-bottom: 3px;
+  color: #15467b;
+}
+.practiceCard .face,
+.practiceCard .art {
+  width: 58px;
+}
+.practiceCard p {
+  color: #456785;
+  font-size: 15px;
+  margin: 0;
+  line-height: 1.5;
+}
+.practiceCard .tryHouse {
+  display: grid;
+  justify-items: center;
+  font-size: 13px;
+  gap: 0;
+  color: #0869b0;
+}
+.practiceCard .btn,
+.practiceCard .soft {
+  padding: 8px 19px;
+  font-size: 17px;
+  min-height: 46px;
+  white-space: nowrap;
+}
+.practiceCard .soft {
+  margin-bottom: 5px;
+}
+.practiceCard .row {
+  gap: 8px;
+}
+@media (max-width: 715px) and (min-height: 551px) {
+  .practiceCard {
+    width: min(92vw, 430px);
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 12px;
+    padding: 12px 15px;
+  }
+  .practiceCard > .row,
+  .practiceCard > .btn {
+    grid-column: span 2;
+  }
+  .practiceCard .row button {
+    flex: 1;
+  }
+  .practiceCard .art,
+  .practiceCard .face {
+    width: 51px;
+  }
+  .practiceCard h3 {
+    font-size: 17px;
+  }
+  .practiceCard p {
+    font-size: 14px;
+  }
+  .practice .safe {
+    inset: calc(var(--top) + 157px) 0 calc(var(--bottom) + 185px);
+  }
+  .practice .score {
+    flex-direction: row;
+    inset: calc(var(--top) + 59px) var(--mx) auto;
+    width: auto;
+  }
+  .practice .person {
+    flex: 1;
+  }
+  .practice .gameTop .mapName {
+    font-size: 15px;
+    padding: 5px 9px;
+    gap: 6px;
+  }
+}
+@media (max-width: 355px) and (min-height: 551px) {
+  .practiceCard {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .practiceCard .art,
+  .practiceCard .face {
+    width: 39px;
+  }
+  .practiceCard .btn,
+  .practiceCard .soft {
+    font-size: 15px;
+    padding: 6px 14px;
+  }
+  .practiceCard h3 {
+    font-size: 15px;
+  }
+  .practiceCard p {
+    font-size: 13px;
+  }
+  .practice .safe {
+    inset: calc(var(--top) + 115px) 0 calc(var(--bottom) + 154px);
+  }
+}
+@media (max-height: 550px) {
+  .practice .gameTop .mapName {
+    font-size: 14px;
+    padding: 4px 10px;
+  }
+  .practiceCard {
+    padding: 5px 10px;
+    gap: 7px;
+    bottom: calc(var(--bottom) + 5px);
+  }
+  .practiceCard .btn,
+  .practiceCard .soft {
+    font-size: 14px;
+    padding: 4px 10px;
+    min-height: 39px;
+  }
+  .practiceCard .art,
+  .practiceCard .face {
+    width: 36px;
+  }
+  .practiceCard p {
+    font-size: 12px;
+  }
+  .practiceCard h3 {
+    font-size: 14px;
+  }
+  .practice .safe {
+    inset: calc(var(--top) + 43px) 5% calc(var(--bottom) + 76px) calc(var(--hud) + var(--mx));
+  }
+  .practiceCard .tryHouse {
+    display: flex;
+    flex-direction: column;
+    font-size: 11px;
+  }
+}
+@media (max-height: 550px) and (max-width: 550px) {
+  .practiceCard {
+    padding: 5px;
+    gap: 5px;
+  }
+  .practiceCard > .art,
+  .practiceCard > .face {
+    display: none;
+  }
+  .practiceCard .row {
+    flex-direction: column;
+    gap: 0;
+  }
+  .practice .safe {
+    inset: calc(var(--top) + 110px) 0 calc(var(--bottom) + 86px);
+  }
+}
+
+.practice .person {
+  align-items: center;
+}
+@media (max-aspect-ratio: 999/1000) {
+  .practice .score {
+    gap: 10px;
+    top: calc(var(--top) + 53px);
+  }
+  .practice .person {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 11px;
+    padding: 7px 12px;
+  }
+  .practice .person .face {
+    width: clamp(32px, 10vw, 48px);
+  }
+  .practice .personName {
+    text-align: left;
+    display: block;
+    font-size: 14px;
+  }
+  .practice .cash {
+    font-size: 15px;
+  }
+  .practice .safe {
+    top: calc(var(--top) + 119px);
+  }
+}
+@media (max-width: 370px) {
+  .practice .person {
+    padding: 4px 8px;
+    gap: 0 7px;
+  }
+  .practice .personName,
+  .practice .cash {
+    font-size: 13px;
+  }
+  .practice .score {
+    top: calc(var(--top) + 48px);
+  }
+  .practice .safe {
+    top: calc(var(--top) + 102px);
+  }
+}

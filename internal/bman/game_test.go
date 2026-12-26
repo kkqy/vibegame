@@ -1,0 +1,97 @@
+package bman
+
+import (
+	"testing"
+	"time"
+)
+
+func TestChainReaction(t *testing.T) {
+	const c = 6*width + 7
+	g := newGame("story", []*seat{{member: member{ID: 1}}}, 8, 1, true)
+	g.Now = 300
+	g.Enemies = nil
+	for i := range g.Grid {
+		if i >= width && i < width*(height-1) && i%width != 0 && i%width != width-1 {
+			g.Grid[i] = "."
+		}
+	}
+	p := g.Players[0]
+	p.stand(c)
+	p.Cards = []string{"echo", "pulse", "frost"}
+	g.Grid[c-2], g.Grid[c-5] = "!", "!"
+	g.spawn("boss", c+1, 10)
+	g.Bombs = []bomb{{Cell: c, Time: g.Now, Owner: p.ID, Power: 2}, {Cell: c + 2, Time: g.Now + 5, Owner: p.ID, Power: 2, Boosted: true}}
+	g.explode()
+	g.resolveDamage()
+	if len(g.Bombs) != 0 || g.Enemies[0].HP != 6 || g.Enemies[0].Frozen != g.Now+15 || p.Score != 60 {
+		t.Fatal("连锁爆炸应合并同帧伤害并应用冰冻")
+	}
+	if g.Grid[c-2] != "." || g.Grid[c-5] != "!" {
+		t.Fatal("远处火药箱被提前引爆")
+	}
+	g.Now += 23
+	g.explode()
+	if g.Grid[c-5] != "." {
+		t.Fatal("火药箱未在延迟后连锁引爆")
+	}
+}
+
+func TestStoryAndEndlessDivergeAfterFloor12(t *testing.T) {
+	for _, mode := range []string{"story", "endless"} {
+		g := newGame(mode, []*seat{{member: member{ID: 1}}}, 8, 1, true)
+		for floor := 1; floor <= 12; floor++ {
+			if g.Floor != floor {
+				t.Fatalf("%s 关卡推进到 %d，期望 %d", mode, g.Floor, floor)
+			}
+			g.Enemies = nil
+			for range g.Until - g.Now {
+				g.step()
+			}
+			if mode == "story" && floor == 12 {
+				break
+			}
+			for range ticks * 30 {
+				g.step()
+			}
+			if g.Phase != "draft" {
+				t.Fatal("单人选卡不应超时")
+			}
+			g.choose(g.Players[0], 0)
+		}
+		if g.Cleared != 12 || mode == "story" && g.Phase != "over" || mode == "endless" && g.Floor != 13 {
+			t.Fatalf("%s 第十二关结算错误 %s %d", mode, g.Phase, g.Floor)
+		}
+	}
+}
+
+func TestHumanHostAndPausedReconnectTimeout(t *testing.T) {
+	l := New(nil)
+	a := &seat{member: member{ID: 1}, Online: true, Ready: true}
+	b := &seat{member: member{ID: 2, Cat: 1}, Online: true}
+	bot := &seat{member: member{ID: -1, Cat: 2, Bot: true}, Online: true, Ready: true}
+	room := &table{listing: listing{Code: "123456", Mode: "pvp"}, Seats: []*seat{a, b, bot}, Host: 1}
+	l.tables[room.Code] = room
+	l.playing[1], l.playing[2] = room, room
+	l.leave(1)
+	if room.Host != 2 || !b.Ready {
+		t.Fatal("下一名真人应接任房主")
+	}
+	l.leave(2)
+	if len(l.tables) != 0 {
+		t.Fatal("只剩陪练时房间应结束")
+	}
+
+	room = &table{listing: listing{Code: "567890", Mode: "story"}, Seats: []*seat{a}, Solo: true, Paused: true}
+	l.tables[room.Code], l.playing[1] = room, room
+	l.begin(room, 1)
+	now := time.Now()
+	l.absent[1] = now.Add(45 * time.Second)
+	l.Tick(now.Add(44 * time.Second))
+	if l.playing[1] != room || room.game.Now != 0 {
+		t.Fatal("重连期间单人战局应暂停")
+	}
+	l.Tick(now.Add(46 * time.Second))
+	if len(l.tables) != 0 || len(l.playing) != 0 {
+		t.Fatal("超时后未释放单人席位")
+	}
+}

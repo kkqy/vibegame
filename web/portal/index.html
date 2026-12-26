@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#111632">
+  <title>{{if .}}选择游戏{{else}}游戏大厅{{end}} · Vibe Game</title>
+  <link rel="icon" href="/pad.svg">
+  <link rel="preload" href="/bman/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/portal.css">
+  <script type="module" src="/portal.js"></script>
+</head>
+<body class="{{if .}}hall{{else}}welcome{{end}}" data-player="{{if .}}{{.ID}}{{end}}">
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol viewBox="0 0 16 16" id="star"><path d="M7 0h2v4h2v2h2v1h3v2h-3v1h-2v2H9v4H7v-4H5v-2H3V9H0V7h3V6h2V4h2z"/></symbol>
+    <symbol viewBox="0 0 16 16" id="arrow"><path d="M4 2h3v2h2v2h2v1h2v2h-2v1H9v2H7v2H4v-3h2V9h2V7H6V5H4z"/></symbol>
+    <symbol viewBox="0 0 16 16" id="user"><path d="M5 1h6v1h1v5h-1v1H5V7H4V2h1zm0 9h6v1h2v1h1v3H2v-3h1v-1h2z"/></symbol>
+    <symbol viewBox="0 0 16 16" id="lock"><path fill-rule="evenodd" d="M3 6h1V3h1V2h1V1h4v1h1v1h1v3h1v1h1v7h-1v1H3v-1H2V7h1zm3 0h4V3H6zm1 3v3h2V9z"/></symbol>
+    <symbol viewBox="0 0 16 16" id="eye"><path fill-rule="evenodd" d="M5 3h6v1h2v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-2v1H5v-1H3v-1H2v-1H1V9H0V7h1V6h1V5h1V4h2zm0 2v1H3v1H2v2h1v1h2v1h6v-1h2V9h1V7h-1V6h-2V5zm1 1h4v4H6z"/></symbol>
+    <symbol viewBox="0 0 16 16" id="exit"><path d="M1 1h8v2H3v10h6v2H1zm10 3h1v1h1v1h1v1h1v2h-1v1h-1v1h-1v1h-1v-2h1V9H5V7h7V6h-1z"/></symbol>
+  </svg>
+  <div class="sky" aria-hidden="true"></div>
+  {{if .}}
+  <header>
+    <div class="brand"><img src="/pad.svg" alt=""><img src="/logo.svg" alt="Vibe Game"></div>
+    <div class="profile">
+      <svg aria-hidden="true"><use href="#user"/></svg><span>{{.Name}}</span>
+      <button id="logout"><svg aria-hidden="true"><use href="#exit"/></svg>退出登录</button>
+    </div>
+  </header>
+  <main class="library">
+    <h1><svg aria-hidden="true"><use href="#star"/></svg>选择游戏<svg aria-hidden="true"><use href="#star"/></svg></h1>
+    <nav aria-label="选择游戏">
+      <a class="rain" href="/rain/">
+        <div class="cover"><img src="/rain/art/dusk.png" alt=""></div>
+        <div class="info">
+          <h2>余潮信使</h2>
+          <p>横版冒险 · 同屏与联机</p>
+          <span class="play">进入游戏<svg aria-hidden="true"><use href="#arrow"/></svg></span>
+        </div>
+      </a>
+      <a class="bman" href="/bman/">
+        <div class="cover"><img src="/bman/art/valley.webp" alt=""></div>
+        <div class="info">
+          <h2>爆弹喵队</h2>
+          <p>炸弹闯关 · 合作与对战</p>
+          <span class="play">进入游戏<svg aria-hidden="true"><use href="#arrow"/></svg></span>
+        </div>
+      </a>
+      <a class="rich" href="/rich/">
+        <div class="cover"><img src="/rich/art/cover.webp" alt=""></div>
+        <div class="info">
+          <h2>萌岛大亨</h2>
+          <p>掷骰买地 · 回合制经营</p>
+          <span class="play">进入游戏<svg aria-hidden="true"><use href="#arrow"/></svg></span>
+        </div>
+      </a>
+    </nav>
+    <footer><kbd>←</kbd><kbd>→</kbd> 切换游戏 <kbd>Enter</kbd> 进入游戏</footer>
+    <p role="alert"></p>
+  </main>
+  {{else}}
+  <main class="entry">
+    <div class="intro">
+      <h1><img src="/logo.svg" alt="Vibe Game"></h1>
+      <p>余潮信使 <svg aria-hidden="true"><use href="#star"/></svg> 爆弹喵队 <svg aria-hidden="true"><use href="#star"/></svg> 萌岛大亨</p>
+    </div>
+    <form id="login" method="post">
+      <div class="emblem"><img src="/pad.svg" alt=""></div>
+      <div class="tabs">
+        <button type="button" id="signin" aria-pressed="true">登录</button>
+        <button type="button" id="signup" aria-pressed="false">注册</button>
+      </div>
+      <p id="destination" hidden></p>
+      <label for="nickname">昵称</label>
+      <div class="field">
+        <svg aria-hidden="true"><use href="#user"/></svg>
+        <input id="nickname" name="name" autocomplete="username" placeholder="请输入昵称" required>
+      </div>
+      <label for="password">密码</label>
+      <div class="field">
+        <svg aria-hidden="true"><use href="#lock"/></svg>
+        <input id="password" name="password" type="password" autocomplete="current-password" placeholder="请输入密码" required>
+        <button id="reveal" type="button" aria-label="显示密码"><svg aria-hidden="true"><use href="#eye"/></svg></button>
+      </div>
+      <p role="alert"></p>
+      <button class="play" type="submit"><span>进入游戏大厅</span><svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    </form>
+  </main>
+  {{end}}
+  <noscript>请开启 JavaScript 后再进入游戏。</noscript>
+</body>
+</html>

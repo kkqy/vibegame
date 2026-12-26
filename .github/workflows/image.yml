@@ -1,0 +1,87 @@
+name: 游戏联调与镜像构建
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 将验证通过的镜像发布到 GHCR
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: 检查两端地图与数值，运行 Go 测试和浏览器联调
+        run: |
+          mkdir -p .tmp
+          export TMPDIR="$PWD/.tmp" CHROME_PATH="$(command -v google-chrome)"
+          npm ci
+          npm run catalog
+          git diff --exit-code -- internal/rain/catalog.json internal/rich/catalog.json
+          go vet ./...
+          go test -race ./...
+          npm run build
+          npm run test:browser
+      - name: 构建镜像并用 Compose 验证容器重建
+        env:
+          HOST_PORT: 127.0.0.1:18080
+          DATA_PATH: ./.tmp/compose-data
+        run: |
+          docker compose config -q
+          trap 'docker compose down' EXIT
+          docker compose up -d --build --wait --wait-timeout 90
+          url=http://127.0.0.1:18080
+          curl -fsS "$url/health"
+          curl -fsS -c .tmp/cookie -H 'Content-Type: application/json' \
+            -d '{"name":"测试玩家","password":"compose-test"}' "$url/api/register"
+          test -s "$DATA_PATH/vibegame.db"
+          docker compose up -d --force-recreate --no-build --pull never --wait --wait-timeout 90
+          for path in / /rain/ /bman/ /rich/; do
+            curl -fsS -b .tmp/cookie "$url$path" | grep -q '测试玩家'
+          done
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: verify
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=ref,event=tag
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

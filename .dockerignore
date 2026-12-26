@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!package.json
+!package-lock.json
+!tsconfig.json
+!scripts/
+!web/
