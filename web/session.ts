@@ -1,21 +1,19 @@
-import type { Stats } from './bman/shared/protocol.ts'
-
-export type Player = {
+type Player = {
   id: number
   name: string
-  bman: Stats
-  rich: { games: number, wins: number }
+  profile?: unknown
 }
 
-// 由 Go 在返回游戏页面时填入，三个游戏使用同一份登录信息。
+// 页面由 Go 填入当前玩家和本游戏的个人数据。游戏自行声明 profile 的结构。
 export const player: Player = JSON.parse(document.getElementById('player')!.textContent!)
-export const saveKey = (name: string) => 'vibe.' + player.id + '.' + name
+const game = location.pathname.split('/')[1]
+export const saveKey = (name: string) => 'vibe.' + player.id + '.' + game + '.' + name
 
 export function returnToLobby() {
   location.assign('/')
 }
 
-export function socketURL(game: 'rain' | 'bman' | 'rich') {
+export function socketURL() {
   const url = new URL('/ws/' + game, location.href)
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   return url

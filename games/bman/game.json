@@ -1,0 +1,10 @@
+{
+  "name": "爆弹喵队",
+  "description": "炸弹闯关 · 合作与对战",
+  "cover": "/common/art/valley.webp",
+  "focus": 0,
+  "accent": "#c4adff",
+  "base": "#8058c4",
+  "order": 20,
+  "devPort": 8082
+}

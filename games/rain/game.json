@@ -1,0 +1,10 @@
+{
+  "name": "余潮信使",
+  "description": "横版冒险 · 同屏与联机",
+  "cover": "/rain/art/dusk.png",
+  "focus": 92,
+  "accent": "#ffda68",
+  "base": "#be652e",
+  "order": 10,
+  "devPort": 8081
+}

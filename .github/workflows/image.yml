@@ -31,10 +31,10 @@ jobs:
           export TMPDIR="$PWD/.tmp" CHROME_PATH="$(command -v google-chrome)"
           npm ci
           npm run catalog
-          git diff --exit-code -- internal/rain/catalog.json internal/rich/catalog.json
+          git diff --exit-code -- games
           go vet ./...
           go test -race ./...
-          npm run build
+          npm run test:template
           npm run test:browser
       - name: 构建镜像并用 Compose 验证容器重建
         env:
@@ -50,8 +50,10 @@ jobs:
             -d '{"name":"测试玩家","password":"compose-test"}' "$url/api/register"
           test -s "$DATA_PATH/vibegame.db"
           docker compose up -d --force-recreate --no-build --pull never --wait --wait-timeout 90
-          for path in / /rain/ /bman/ /rich/; do
-            curl -fsS -b .tmp/cookie "$url$path" | grep -q '测试玩家'
+          curl -fsS -b .tmp/cookie "$url/" | grep -q '测试玩家'
+          for manifest in games/*/game.json; do
+            game=$(basename "$(dirname "$manifest")")
+            curl -fsS -b .tmp/cookie "$url/$game/" | grep -q '测试玩家'
           done
 
   publish:

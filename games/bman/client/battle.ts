@@ -1,0 +1,248 @@
+import { cats, modes, modifierHints, mutators, regions, relics, stageName, storyLength, tiers } from '../shared/content.ts'
+import { TICK, type Game, type Player, hasAlternatives } from '../shared/world.ts'
+import type { Request } from '../shared/protocol.ts'
+import { icon } from './art.ts'
+import { board } from './board.ts'
+import { tile, escape } from './menu.ts'
+import { button, panel } from './panels.ts'
+import { score, sfx } from './sound.ts'
+
+function clock(seconds: number) {
+  return Math.floor(seconds / 60).toString().padStart(2,'0') + ':' + Math.floor(seconds % 60).toString().padStart(2,'0')
+}
+function localPlayer(g: Game, id: number) { return g.players.find(p => p.id === id)! }
+const heading = (g: Game) => g.mode === 'pvp' ? '第 ' + g.round + ' 回合' :
+  g.mode === 'story' ? '第 ' + g.floor + ' / 12 关' : '第 ' + g.floor + ' 关'
+function subheading(g: Game) {
+  return g.mode === 'pvp' ? '先赢两回合' : g.mode === 'endless' ? mutators[g.modifier] : stageName(g.floor)
+}
+function banner(g: Game, p: Player) {
+  return `<div class="battle-bg land${g.chapter}"></div>
+    <div class="battle">
+      <div class="battle-top">
+        <div class="stage-title">${icon(g.mode === 'pvp' ? 'cup' : g.mode === 'story' ? 'sword' : 'infinity')}
+          <div><b>${heading(g)}</b><em>${subheading(g)}</em>${g.mode === 'pvp' ? '<em class="my-wins">已胜 ' + p.wins + ' / 2</em>' : ''}</div></div>
+        <div class="mission" id="mission"></div>
+        <div class="group"><div id="timer"></div>${tile('pause', 'pause', g.solo ? '暂停' : '对局菜单')}</div>
+      </div>
+      <div class="play-area">
+        <aside class="sidebar" id="player-info"></aside>
+        <div class="board-frame"><canvas id="board" aria-label="爆破战场"></canvas><div id="flash"></div></div>
+        <aside class="sidebar help" id="team"></aside>
+      </div>
+      <div class="mobile-bar">
+        <div class="dpad" data-pad="move" aria-label="滑动控制方向">
+          ${['上','右','下','左'].map((dir,i) => `<div class="dir d${i}" aria-label="${dir}">${icon('arrow')}</div>`).join('')}
+          <span class="stick"></span>
+        </div>
+        <div class="triggers">
+          <button class="trigger dodge" data-pad="dash">${icon('dash')}<span id="cooldown">闪避</span></button>
+          <button class="trigger plant" data-pad="bomb">${icon('bomb')}放弹</button>
+        </div>
+      </div>
+    </div>
+    <div id="result" hidden></div>`
+}
+
+function hearts(p: Player) {
+  return `<div class="hearts">${Array.from({length:p.maxHp}, (_,i) => icon('heart', i >= p.hp ? 'spent' : '')).join('')}${p.shield ? '<span>' + icon('shield') + p.shield + '</span>' : ''}</div>`
+}
+function playerInfo(g: Game, p: Player) {
+  const cool = Math.max(0, Math.ceil((p.dash - g.now) / TICK))
+  const available = p.capacity - g.bombs.filter(b => b.owner === p.id).length
+  return `<div class="player-head">${icon('cat-' + p.cat)}<div><strong>${escape(p.name)}</strong>${hearts(p)}</div></div>
+    <div class="attributes">
+      <div>${icon(p.boost ? 'gold' : 'bomb')}<span>炸弹</span><b>${available}/${p.capacity}</b></div>
+      <div>${icon('flame')}<span>火力</span><b>${p.fire}</b></div>
+      <div>${icon('boots')}<span>速度</span><b>${p.speed + 1}</b></div>
+      ${g.mode !== 'pvp' ? '<div>' + icon('star') + '<span>星屑</span><b>' + p.stars + '</b></div>' : ''}
+      <div class="cool">${icon('dash')}<span>闪避</span><b>${cool ? cool + ' 秒' : '就绪'}</b></div>
+    </div>
+    <div class="scorebox">得分 <b>${p.score.toString().padStart(6, '0')}</b></div>`
+}
+
+function teamInfo(g: Game, p: Player) {
+  const roster = g.players.map(v => `<div class="teammate">
+    ${icon('cat-' + v.cat)}<div><strong style="color:${cats[v.cat].color}">${escape(v.name)}</strong>
+    ${!v.hp ? '<small>已倒下</small>' : hearts(v)}</div>${g.mode === 'pvp' ? '<b>' + v.wins + ' 胜</b>' : ''}</div>`).join('')
+  const charm = Math.max(0, Math.ceil((p.charmAt - g.now) / TICK))
+  const bag = (p.boost ? '<div>' + icon('bolt') + '雷光 × ' + p.boost + '</div>' : '') +
+    p.cards.map(k => `<div title="${relics[k].desc}">${icon(relics[k].icon)}${relics[k].name}${k === 'charm' && charm ? ' ' + charm + ' 秒' : ''}</div>`).join('')
+  const tip = g.lamps.length ? '把炸弹放到两盏金灯旁，用爆风点亮它们，破除蚀月之影的护盾。' :
+    g.mode === 'endless' || g.floor === 1 ? modifierHints[g.modifier] :
+    g.floor % 3 === 0 ? '注意脚下的红色预警。首领生命越低，施放技能越快。' :
+    g.chapter >= 2 ? '红色火药箱被点燃后，会向四面再炸 3 格。小心连环爆炸！' :
+    g.chapter === 1 ? '走进蓝色的潮汐门，能瞬间到达另一端。出口有炸弹时无法传送。' :
+    '把炸弹放在爆风范围内，能提前引爆，形成连锁。'
+  return `${g.solo ? `<h3>${regions[g.chapter].name}</h3><div class="mini-scene banner land${g.chapter}"></div><p>${tip}</p>` :
+    '<h3>' + (g.mode === 'pvp' ? '对战比分' : '我的小队') + '</h3>' + roster}
+    ${bag ? '<div class="bag">' + bag + '</div>' : ''}
+    <div class="shortcuts">
+      <div><kbd>WASD</kbd>移动</div><div><kbd>空格</kbd>放弹</div>
+      <div><kbd>Shift</kbd>闪避</div><div><kbd>Esc</kbd>菜单</div>
+    </div>`
+}
+
+function draft(g: Game, p: Player) {
+  const done = g.players.filter(v => v.chosen || v.gone).length
+  const story = g.mode === 'story' && g.floor % 3 === 0 ? regions[g.chapter].end : ''
+  const cards = p.options.map((key,i) => {
+    const r = relics[key]
+    return `<button class="relic tier${r.tier}" data-do="choose:${i}">
+      <small>${tiers[r.tier]}</small>${icon(r.icon)}<b>${r.name}</b><p>${r.desc}</p><span>选取 <kbd>${i+1}</kbd></span></button>`
+  }).join('')
+  const reroll = hasAlternatives(p) ? button('choose:-1', p.rerolled ? '本关已刷新' : '刷新遗物  × 3', '', 'star', p.stars < 3 || p.rerolled) : ''
+  const details = p.chosen ? '<div class="empty">' + icon('cat-' + p.cat) + '<h3>等待队友选择 ' + done + ' / ' + g.players.length + '</h3></div>' :
+    `<div class="relics">${cards}</div>
+    <div class="split spaced"><span class="display star-count">${icon('star')} 星屑 × ${p.stars}</span>${reroll}</div>`
+  return panel('第 ' + g.floor + ' 关通过', 'cup', `
+    ${story ? `<div class="chapter-turn"><div class="banner land${g.chapter + 1}"></div><div><p>${story}</p>
+    <p><strong>下一章　${regions[g.chapter + 1].name}</strong></p><p>${regions[g.chapter + 1].intro}</p></div></div>` : ''}
+    <div class="split"><h3>${p.chosen ? '已选好遗物' : '选择一件遗物'}</h3><span id="draft-clock"></span></div>
+    ${details}`, 'quit')
+}
+
+function finish(g: Game, p: Player, host: boolean) {
+  const pvp = g.mode === 'pvp'
+  const won = pvp ? p.id === g.winner : g.mode === 'story' && g.cleared === storyLength
+  const victor = g.players.find(v => v.id === g.winner)
+  const title = won ? (pvp ? '竞技胜利' : '群岛重燃') : pvp ? (victor ? escape(victor.name) + ' 获胜' : '平局') : '冒险结束'
+  const story = won && !pvp ? '<p class="tale">' + regions[3].end + '</p>' :
+    pvp ? '<div class="round-scores">' + g.players.map(v => '<div>' + icon('cat-' + v.cat) + '<span>' + escape(v.name) + '</span><strong>' + v.wins + ' 胜</strong></div>').join('') + '</div>' :
+    '<p class="center">本次冒险通过了 <strong>' + g.cleared + '</strong> 关</p>'
+  const buttons = g.solo ? button('home', '主菜单') + button('again', '再来一局', 'gold') :
+    button('leave', '退出房间') + (host ? button('back', '返回房间', 'gold') : '<span class="sub">等待房主返回房间</span>')
+  const scene = won && !pvp ? '<div class="ending"><img src="/common/art/ending.webp" alt="四名伙伴并肩望向重燃的星火灯塔"></div>' :
+    '<div class="result-cat">' + icon('cat-' + (victor?.cat ?? p.cat)) + '</div>'
+  return panel(title, won ? 'cup' : 'cat-' + p.cat, `
+    ${scene}${story}
+    <div class="stats spaced"><div><b>${p.score}</b>得分</div><div><b>${p.kills}</b>击败</div><div><b>${clock(g.elapsed / TICK)}</b>用时</div></div>
+    <div class="actions">${buttons}</div>`, '')
+}
+
+export function menu(g: Game, p: Player) {
+  const bag = p.cards.map(key => `<div class="tip">${icon(relics[key].icon)}<p><strong>${relics[key].name}</strong>　${relics[key].desc}</p></div>`).join('')
+  return panel(g.solo ? '已暂停' : '对局菜单', 'pause', `
+    <p class="sub center">${modes[g.mode]}　·　${heading(g)}　·　${p.score} 分</p>
+    ${g.mode === 'endless' ? '<p class="tale"><strong>' + mutators[g.modifier] + '</strong>　' + modifierHints[g.modifier] + '</p>' : ''}
+    ${g.lamps.some(l => !l.lit) ? '<p class="tale">用爆风点亮两盏金灯，破除蚀月之影的护盾。</p>' : ''}
+    ${g.mode === 'pvp' ? '<p class="center">' + g.players.map(v => escape(v.name) + ' ' + v.wins + ' 胜').join('　') + '</p>' : ''}
+    ${g.solo ? '' : '<p class="center"><strong>联机对局仍在进行</strong></p>'}
+    <div class="actions">${button('resume', '继续游戏', 'gold')}</div>
+    <div class="actions">${button('guide','手册','', 'book')}${button('settings','设置','', 'gear')}</div>
+    <div class="actions">${button('quit', g.solo ? '结束冒险' : '退出房间', 'danger')}</div>
+    ${p.boost ? '<p class="center">剩余雷光炸弹 × ' + p.boost + '</p>' : ''}
+    ${bag ? '<h3>持有的遗物</h3>' + bag : ''}`, 'resume')
+}
+export function match(root: HTMLElement, initial: Game, id: number, send: (r: Request) => void,
+  change: (g: Game) => void, host: () => boolean) {
+  let state = initial
+  let paused = false, closed = false, still = ''
+  let mark = performance.now()
+  let lastEvent = 0, currentPhase = '', level = '', values = '', result = '', roster = '', clockKey = '', mission = ''
+  let paint: ReturnType<typeof board>
+  const me = () => localPlayer(state, id)
+  const el = (s: string) => root.querySelector<HTMLElement>('#' + s)!
+  function show(g: Game, p: Player) {
+    const stage = g.floor + '-' + g.round
+    if (level !== stage) {
+      level = stage
+      root.innerHTML = banner(g, p)
+      paint = board(el('board') as HTMLCanvasElement)
+      roster = values = result = clockKey = mission = ''
+      score(g)
+    }
+    if (currentPhase !== g.phase) {
+      currentPhase = g.phase
+      if (currentPhase === 'play') sfx('go')
+      if (currentPhase === 'over') {
+        score()
+        if (g.mode === 'pvp') sfx(g.winner === id ? 'clear' : g.winner === -1 ? 'tap' : 'lose')
+        else if (g.mode !== 'story' || g.cleared !== storyLength) sfx('lose')
+      }
+      change(g)
+    }
+    for (const e of g.events) {
+      if (e.id > lastEvent) { sfx(e.type); lastEvent = e.id }
+    }
+    const cool = Math.max(0, Math.ceil((p.dash - g.now) / TICK))
+    const attrs = [p.shield, p.hp, p.fire, p.capacity, p.speed, p.stars, p.score, cool, p.boost, g.bombs.filter(b => b.owner === p.id).length].join()
+    if (values !== attrs) {
+      values = attrs
+      el('player-info').innerHTML = playerInfo(g, p)
+      el('cooldown').textContent = cool ? cool + '秒' : '闪避'
+    }
+    const team = g.players.map(v => v.hp + '-' + v.shield + '-' + v.wins).join() + p.cards.join() +
+      '-' + p.boost + '-' + Math.max(0, Math.ceil((p.charmAt - g.now) / TICK))
+    if (team !== roster) {
+      roster = team
+      el('team').innerHTML = teamInfo(g, p)
+    }
+    const boss = g.enemies.find(e => e.kind === 'boss')
+    const aim = !p.hp && !g.solo ? '已倒下 · 观战中' :
+      g.mode === 'pvp' ? g.ring ? '边缘正在封锁！' : '封锁倒计时 ' + Math.ceil((g.nextRing - g.now) / TICK) + ' 秒' :
+      g.lamps.some(l => !l.lit) ? '爆风点灯　' + g.lamps.filter(l => l.lit).length + ' / 2' :
+      boss ? regions[g.chapter].boss + '　' + boss.hp + '/' + boss.maxHp : '剩余怪物　' + g.enemies.length
+    if (mission !== aim) {
+      mission = aim
+      el('mission').textContent = aim
+    }
+    const sec = clock(g.elapsed / TICK)
+    if (sec !== clockKey) { el('timer').textContent = sec; clockKey = sec }
+    const overlay = el('result')
+    const remaining = Math.ceil((g.until - g.now) / TICK)
+    const signature = [g.phase, p.chosen, p.rerolled, g.players.filter(v => v.chosen).length, host(), g.phase === 'count' ? remaining : ''].join()
+    if (signature !== result) {
+      result = signature
+      const flash = el('flash')
+      flash.innerHTML = ''
+      overlay.hidden = g.phase === 'play' || g.phase === 'count'
+      root.querySelector<HTMLElement>('.battle')!.inert = !overlay.hidden
+      if (g.phase === 'count') {
+        const intro = g.lamps.length ? '用爆风点亮两盏金灯' : g.mode === 'endless' && g.floor > 1 ? modifierHints[g.modifier] : subheading(g)
+        flash.innerHTML = `<div class="countdown"><small>${intro}</small>${remaining}</div>`
+      } else if (!overlay.hidden) {
+        const winner = g.players.find(v => v.id === g.winner)
+        const html = g.phase === 'round' ? panel(winner ? escape(winner.name) + ' 赢得本回合' : '本回合平局', 'cup',
+          '<p class="center">下一回合即将开始</p>', '') : g.phase === 'draft' ? draft(g, p) : finish(g, p, host())
+        const victory = g.mode === 'story' && g.cleared === storyLength
+        overlay.innerHTML = `<div class="cover"><section role="dialog" aria-modal="true" class="panel ${g.phase}${victory ? ' victory' : ''}">${html}</section></div>`
+      }
+    }
+    if (g.phase === 'draft' && !g.solo) el('draft-clock').textContent = remaining + ' 秒后自动选择'
+  }
+  function frame(time: number) {
+    if (closed) return
+    const g = state
+    show(g, me())
+    const stopped = paused || (g.phase !== 'play' && g.phase !== 'count')
+    if (!stopped || still !== g.phase) {
+      const extra = stopped ? 0 : Math.min(2, Math.max(0, time - mark) * TICK / 1000)
+      paint(g, id, g.now + extra)
+      still = stopped ? g.phase : ''
+    }
+    requestAnimationFrame(frame)
+  }
+  requestAnimationFrame(frame)
+  return {
+    get state() { return state },
+    get me() { return me() },
+    get paused() { return paused },
+    snapshot(g: Game) { state = g; mark = performance.now() },
+    pause(value: boolean, notify = true) {
+      if (paused === value || !state.solo) return
+      paused = value
+      mark = performance.now()
+      if (notify) send({ op: 'pause' })
+      else me().dir = me().queued = -1
+    },
+    command(dir: number, action?: 'bomb' | 'dash') {
+      if (paused) return
+      send({ op: 'input', dir, action })
+    },
+    pick(index: number) {
+      send({ op: 'choose', index })
+    },
+    stop() { closed = true },
+  }
+}

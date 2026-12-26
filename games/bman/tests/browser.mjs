@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+
+const cat = (p, name) => p.locator('[data-do="' + name + '"]').first().click()
+
+export async function play({ a, b, home, enter, join }) {
+  const player = JSON.parse(await a.locator('#player').textContent())
+  assert.deepEqual(player.profile, { cleared: 0, endless: 0, wins: 0, games: 0, best: 0 })
+  const ranking = await a.request.get('/api/bman/ranking?mode=story')
+  assert.deepEqual(await ranking.json(), [])
+  await cat(a, 'sound')
+  await cat(a, 'story')
+  await cat(a, 'startSolo')
+  await a.locator('#board').waitFor()
+  await a.reload()
+  await a.locator('#board').waitFor()
+  await cat(a, 'resume')
+  await cat(a, 'pause')
+  await cat(a, 'quit')
+  await cat(a, 'leave')
+  await home(a)
+
+  await enter()
+  await cat(a, 'lobby')
+  await cat(a, 'create')
+  await a.fill('#create [name=password]', '1234')
+  await a.click('#create [type=submit]')
+  const number = await a.locator('.room-head b').innerText()
+  await join('/bman/?room=' + number)
+  await b.fill('#join [name=password]', '1234')
+  await b.click('#join [type=submit]')
+  await cat(b, 'ready')
+  await cat(a, 'start')
+  await a.locator('#board').waitFor()
+  await b.locator('#board').waitFor()
+  await b.reload()
+  await b.locator('#board').waitFor()
+  for (const p of [a, b]) {
+    await cat(p, 'pause')
+    await cat(p, 'quit')
+    await cat(p, 'leave')
+    await cat(p, 'home')
+    await home(p)
+  }
+  console.log('通过爆弹喵队密码房、双人对战和刷新恢复')
+}

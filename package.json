@@ -5,12 +5,19 @@
   "engines": {
     "node": ">=24.12"
   },
+  "imports": {
+    "#platform/session": "./web/session.ts"
+  },
   "scripts": {
-    "check": "tsc --noEmit",
-    "catalog": "node scripts/catalog.mjs",
-    "build": "node scripts/build.mjs",
-    "test": "node --test web/*/tests/*.test.ts",
+    "check": "node scripts/run.mjs check",
+    "catalog": "node scripts/run.mjs catalog",
+    "build": "node scripts/run.mjs build",
+    "test": "node scripts/run.mjs test",
+    "test:web": "node scripts/run.mjs test:web",
     "test:browser": "node tests/browser.mjs",
+    "test:template": "node tests/template.mjs",
+    "dev": "node scripts/run.mjs dev",
+    "new:game": "node scripts/new-game.mjs",
     "start": "go run ./cmd/vibegame"
   },
   "devDependencies": {

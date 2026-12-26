@@ -1,0 +1,10 @@
+{
+  "name": "萌岛大亨",
+  "description": "掷骰买地 · 回合制经营",
+  "cover": "/rich/art/cover.webp",
+  "focus": 96,
+  "accent": "#70ecd7",
+  "base": "#2f9c9d",
+  "order": 30,
+  "devPort": 8083
+}

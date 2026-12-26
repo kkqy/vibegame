@@ -1,0 +1,10 @@
+{
+  "name": "星河",
+  "description": "一起点亮星星",
+  "cover": "/pad.svg",
+  "focus": 50,
+  "accent": "#ffda68",
+  "base": "#be652e",
+  "order": 100,
+  "devPort": 8091
+}

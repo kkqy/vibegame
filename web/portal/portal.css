@@ -1,6 +1,6 @@
 @font-face {
   font-family: Pixel;
-  src: url('/bman/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2') format('woff2');
+  src: url('/common/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2') format('woff2');
   font-display: swap;
 }
 
@@ -43,7 +43,7 @@ h1,h2 { font: 400 2rem var(--pixel); }
 
 /* 登录与注册 */
 .welcome .sky {
-  background-image: linear-gradient(90deg,#0e0c3012 32%,#100d3352 100%),url('/bman/art/ending.webp');
+  background-image: linear-gradient(90deg,#0e0c3012 32%,#100d3352 100%),url('/common/art/ending.webp');
   background-position: 35% center;
 }
 .entry {
@@ -54,7 +54,7 @@ h1,h2 { font: 400 2rem var(--pixel); }
 .intro { width: min(100%, 610px); text-align: center; transform: translateY(-17vh); }
 .intro img { width: 100%; filter: drop-shadow(0 5px 0 #10132b66); }
 .intro p {
-  margin-top: 12px; display: flex; gap: .65em; align-items: center; justify-content: center;
+  margin-top: 12px; display: flex; gap: .65em; align-items: center; justify-content: center; flex-wrap: wrap;
   font: clamp(18px,1.9vw,29px) var(--pixel); color: var(--cream);
   text-shadow: 0 2px 0 #1a183d, 0 3px 6px #10162d;
   -webkit-text-stroke: 4px #1a183d; paint-order: stroke fill;
@@ -94,7 +94,7 @@ form .play { min-height: 56px; }
   .entry { grid-template-columns: 1fr 340px; gap: 5%; width: 92%; }
 }
 @media (max-width: 730px) and (min-height: 551px), (max-width: 567px) {
-  .welcome .sky { background-image: linear-gradient(#13134018,#0e0f2e38),url('/bman/art/portrait.webp'); }
+  .welcome .sky { background-image: linear-gradient(#13134018,#0e0f2e38),url('/common/art/portrait.webp'); }
   .entry { display: flex; flex-direction: column; justify-content: center; gap: 52px; padding: 36px 0 max(100px,17vh); width: min(86%,380px); }
   .intro { transform: none; max-width: 340px; }
   .intro p { font-size: clamp(15px,4.4vw,19px); margin-top: 5px; }
@@ -113,7 +113,7 @@ form .play { min-height: 56px; }
 
 /* 游戏大厅 */
 .hall .sky {
-  background-image: linear-gradient(#101536d9,#171740a1 55%,#0c1027d9),url('/bman/art/valley.webp');
+  background-image: linear-gradient(#101536d9,#171740a1 55%,#0c1027d9),url('/common/art/valley.webp');
 }
 header, .brand, .profile, #logout { display: flex; align-items: center; }
 header { justify-content: space-between; padding: max(22px,env(safe-area-inset-top)) 4vw; gap: 14px; }
@@ -137,20 +137,16 @@ header { justify-content: space-between; padding: max(22px,env(safe-area-inset-t
 .library h1 svg { color: var(--gold); width: .45em; filter: drop-shadow(0 3px 0 #342146); }
 .library h1::before,.library h1::after { content: ''; width: min(15vw,144px); height: 2px; background: linear-gradient(90deg,transparent,#fcde84); }
 .library h1::after { transform: scaleX(-1); }
-nav { display: grid; grid-template-columns: repeat(3,1fr); gap: clamp(18px,2vw,32px); margin: clamp(25px,4.5vh,60px) 0; }
+nav { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(245px,29%),1fr)); gap: clamp(18px,2vw,32px); margin: clamp(25px,4.5vh,60px) 0; }
+nav a:only-child { width: min(100%, 360px); justify-self: center; }
 nav a {
   display: flex; flex-direction: column; position: relative; isolation: isolate; padding: 8px;
   background: var(--ink); clip-path: var(--step); text-align: left; transition: transform .2s;
 }
 nav a::before,nav a::after { content: ''; position: absolute; inset: 4px; clip-path: var(--step); z-index: -1; background: #7e89ba; }
 nav a::after { inset: 7px; background: linear-gradient(#292f58,#191d3d); }
-.bman { --accent: #c4adff; --base: #8058c4; }
-.rich { --accent: #70ecd7; --base: #2f9c9d; }
 .cover { clip-path: var(--step); flex: 1; min-height: 0; margin: 5px 5px 0; }
 .cover img { width: 100%; height: clamp(165px,min(25vw,35vh),318px); object-fit: cover; transition: transform .35s; }
-.rain img { object-position: 92% center; }
-.bman img { object-position: left center; }
-.rich img { object-position: 96% center; }
 .info { padding: clamp(14px,1.8vw,25px); }
 h2 { font-size: clamp(28px,2.55vw,39px); text-shadow: 0 3px #060f22; }
 .info p { font-size: clamp(14px,1.15vw,17px); color: #c6cded; margin: 5px 0 20px; }
@@ -181,10 +177,11 @@ kbd:last-of-type { margin-left: 22px; }
   .play { font-size: 20px; min-height: 44px; }
 }
 @media (max-width: 720px) and (min-height: 551px), (max-width: 567px) {
-  .hall .sky { background-image: linear-gradient(#101536af,#17174091 55%,#0c1027c9),url('/bman/art/portrait.webp'); }
+  .hall .sky { background-image: linear-gradient(#101536af,#17174091 55%,#0c1027c9),url('/common/art/portrait.webp'); }
   .library { max-width: 490px; padding: 16px 0 max(24px,env(safe-area-inset-bottom)); }
   .library h1 { font-size: 32px; gap: 10px; }
   nav { grid-template-columns: 1fr; margin: 22px 0 0; gap: clamp(10px,2vh,22px); }
+  nav a:only-child { width: 100%; }
   nav a { flex-direction: row; }
   .cover { margin: 4px 0 4px 4px; flex: 0 0 40%; position: relative; }
   .cover img { height: 100%; position: absolute; }

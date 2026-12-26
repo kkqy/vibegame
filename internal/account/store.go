@@ -1,4 +1,4 @@
-// Package account 管理三款游戏共用的用户和会话。
+// Package account 管理各游戏共用的用户和会话。
 package account
 
 import (
@@ -25,8 +25,6 @@ type Store struct {
 type User struct {
 	ID   int    `json:"id"`
 	Name string `json:"name"`
-	Bman Stats  `json:"bman"`
-	Rich Record `json:"rich"`
 }
 
 type Session struct {
@@ -51,16 +49,6 @@ func Open(path string) (*Store, error) {
 		CREATE TABLE IF NOT EXISTS sessions (
 			token TEXT PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
 		);
-		CREATE TABLE IF NOT EXISTS bman_stats (
-			uid INTEGER PRIMARY KEY REFERENCES users(id), cleared INTEGER NOT NULL,
-			endless INTEGER NOT NULL, wins INTEGER NOT NULL, games INTEGER NOT NULL, best INTEGER NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS rich_results (
-			id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), hero INTEGER NOT NULL,
-			map INTEGER NOT NULL, rounds INTEGER NOT NULL, place INTEGER NOT NULL, total INTEGER NOT NULL,
-			wealth INTEGER NOT NULL, ended INTEGER NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS rich_recent ON rich_results(uid,id DESC);
 	`)
 	if err != nil {
 		db.Close()
@@ -69,6 +57,7 @@ func Open(path string) (*Store, error) {
 	return &Store{db}, nil
 }
 
+func (s *Store) DB() *sql.DB  { return s.db }
 func (s *Store) Close() error { return s.db.Close() }
 
 var (
@@ -146,14 +135,8 @@ func (s *Store) Current(token string) (*Session, error) {
 	}
 	var result Session
 	var expires int64
-	st := &result.Bman
-	err := s.db.QueryRow(`SELECT u.id,u.name,s.expires,
-		coalesce(b.cleared,0),coalesce(b.endless,0),coalesce(b.wins,0),coalesce(b.games,0),coalesce(b.best,0),
-		(SELECT count(*) FROM rich_results WHERE uid=u.id),
-		(SELECT count(*) FROM rich_results WHERE uid=u.id AND place=1)
-		FROM sessions s JOIN users u ON s.uid=u.id LEFT JOIN bman_stats b ON u.id=b.uid
-		WHERE s.token=? AND s.expires>?`, token, time.Now().Unix()).Scan(
-		&result.ID, &result.Name, &expires, &st.Cleared, &st.Endless, &st.Wins, &st.Games, &st.Best, &result.Rich.Games, &result.Rich.Wins)
+	err := s.db.QueryRow(`SELECT u.id,u.name,s.expires FROM sessions s JOIN users u ON s.uid=u.id
+		WHERE s.token=? AND s.expires>?`, token, time.Now().Unix()).Scan(&result.ID, &result.Name, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

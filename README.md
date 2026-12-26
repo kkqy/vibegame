@@ -4,7 +4,7 @@
 
 ![登录后的游戏大厅](docs/lobby.png)
 
-[手机大厅截图](docs/lobby-mobile.png)
+[手机大厅截图](docs/lobby-mobile.png) · [项目规范](docs/项目规范.md) · [协作约定](AGENTS.md) · [素材说明](docs/素材说明.md)
 
 ## 用 Docker Compose 启动
 
@@ -75,34 +75,41 @@ docker compose down
 
 ## 本地开发
 
-使用 Go 1.26 或更高版本、Node.js 24.12 或更高版本。Node.js 用于构建网页和执行测试。
+需要 Go 1.26 及以上、Node.js 24.12 及以上。在根目录安装一次依赖，启动整站可用以下命令。
 
 ```sh
 npm ci
-npm run build
-go run ./cmd/vibegame
+npm run dev
 ```
 
-直接启动时，`HOST` 默认为所有网卡，`PORT` 默认为 `8080`，`DATA_DIR` 默认为 `./data`。仅在本机访问可执行 `HOST=127.0.0.1 go run ./cmd/vibegame`。修改网页后重新构建，修改 HTML 模板后重启 Go 服务。
+整站开发地址为 [localhost:8080](http://localhost:8080/)。也可以先 `npm run build`，再运行 `go run ./cmd/vibegame`。直接启动 Go 时默认监听所有网卡，`HOST`、`PORT`、`DATA_DIR`、`DIST_DIR` 默认分别为空、`8080`、`data`、`dist`。`npm run dev` 默认只在本机监听。
 
-- [服务入口](cmd/vibegame) 负责页面、登录、注册、退出和各游戏接口。
-- [账号](internal/account) 管理 SQLite 会话和战绩。[实时连接](internal/realtime) 管理 WebSocket、连接接替与计时。
-- [余潮信使](internal/rain)、[爆弹喵队](internal/bman)、[萌岛大亨](internal/rich) 分别实现 Go 房间和对局规则。爆弹喵队的单人模拟也在 Go 中运行。
-- [客户端](web) 负责界面、输入、画面、声音，以及余潮信使和萌岛大亨的本地玩法。改动地图和数值表后运行 `npm run catalog`，将生成的两份 `catalog.json` 与代码一起提交，供 Go 编译时嵌入。
-- [素材说明](docs/素材说明.md) 记录随项目提供的画面、音频和字体许可。
+### 单独开发一款游戏
 
-### 验证
+| 游戏 | 启动命令 | 本机地址 |
+| --- | --- | --- |
+| [余潮信使](games/rain/) | `npm run dev -- rain` | [8081](http://localhost:8081/) |
+| [爆弹喵队](games/bman/) | `npm run dev -- bman` | [8082](http://localhost:8082/) |
+| [萌岛大亨](games/rich/) | `npm run dev -- rich` | [8083](http://localhost:8083/) |
+
+三个命令可以同时运行。每个服务只编译选中的游戏和公共代码，使用 `.tmp/games/<id>/` 下独立的网页与存档，浏览器登录也分开保存。验证同一账号切换游戏请使用整站模式。
 
 ```sh
-mkdir -p .tmp
-export TMPDIR="$PWD/.tmp"
-npm run check
-npm test
-go test -race ./...
-go vet ./...
-docker compose config -q
-npm run build
-CHROME_PATH="$(command -v google-chrome)" npm run test:browser
+# 修改余潮信使时，按需要选用
+npm run check -- rain
+npm test -- rain
+npm run catalog -- rain
+npm run build -- rain
+npm run test:browser -- rain
 ```
 
-`CHROME_PATH` 指向本机 Chrome 或 Chromium 可执行文件。浏览器测试会临时编译并启动 Go 服务，在独立目录创建账号和存档，使用两套浏览器会话和模拟麦克风验证登录、切换游戏、联机、重启续局以及退出登录。设 `SCREENSHOTS=1` 可把截图保留在 `.tmp/`。
+省略 `-- rain` 即可处理整站。浏览器测试会自行编译、注册临时玩家并启动独立服务。可用 `CHROME_PATH` 指定 Chrome 或 Chromium，设置 `SCREENSHOTS=1` 将截图保存在 `.tmp/`。
+
+### 新增游戏
+
+```sh
+npm run new:game -- comet 星河 8091
+npm run dev -- comet
+```
+
+示例会生成 `games/comet/` 和 `cmd/vibegame/game_comet.go`。修改游戏自己的清单、客户端、服务端和测试即可接入大厅。具体接口、数值导出和验证方法见[项目规范](docs/项目规范.md)。

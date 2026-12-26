@@ -49,13 +49,14 @@ if (id) {
     }
   })
 } else {
-  const names = { rain: '余潮信使', bman: '爆弹喵队', rich: '萌岛大亨' }
   const next = new URLSearchParams(location.search).get('next') || '/'
-  const game = /^\/(rain|bman|rich)\/(?:\?.*)?$/.exec(next)?.[1]
+  const game = Array.from(document.querySelectorAll('[data-game]')).find(
+    item => item.dataset.game === next.split('?')[0],
+  )
   if (game) {
     $('#destination').hidden = false
     const room = new URL(next, location.origin).searchParams.has('room')
-    $('#destination').textContent = '登录后进入《' + names[game] + '》' + (room ? '的邀请房间' : '')
+    $('#destination').textContent = '登录后进入《' + game.textContent + '》' + (room ? '的邀请房间' : '')
   }
 
   const name = $('#nickname')

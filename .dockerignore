@@ -3,6 +3,7 @@
 !go.sum
 !cmd/
 !internal/
+!games/
 !package.json
 !package-lock.json
 !tsconfig.json

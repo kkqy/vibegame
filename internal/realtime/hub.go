@@ -1,4 +1,4 @@
-// Package realtime 将三款游戏的连接、断线和计时交给同一套 WebSocket 服务。
+// Package realtime 管理游戏的 WebSocket 连接、断线和计时。
 package realtime
 
 import (
