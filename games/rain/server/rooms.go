@@ -2,20 +2,19 @@ package rain
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/kkqy/vibegame/internal/realtime"
+	"github.com/kkqy/vibegame/internal/saves"
 )
 
 type Config struct {
-	DataDir           string
+	DB                *sql.DB
 	TTL, SaveInterval time.Duration
 	MaxRooms          int
 }
@@ -34,6 +33,7 @@ type room struct {
 	Crew      []*member `json:"crew"`
 	Run       *run      `json:"run"`
 	IdleSince time.Time `json:"idleSince,omitzero"`
+	dirty     bool
 }
 type link struct {
 	c            *realtime.Client
@@ -43,34 +43,34 @@ type link struct {
 }
 type Lobby struct {
 	config         Config
-	path           string
 	rooms          map[string]*room
+	active         map[string]*room // 仅有玩家在线的房间参与逐帧推进并占用名额。
 	links          map[int]*link
-	dirty          bool
 	nextSave, last time.Time
 	remaining      time.Duration
 }
 
 func New(config Config) (*Lobby, error) {
-	l := &Lobby{config: config, path: filepath.Join(config.DataDir, "rain.json"), rooms: map[string]*room{}, links: map[int]*link{}, last: time.Now()}
-	raw, err := os.ReadFile(l.path)
-	if errors.Is(err, os.ErrNotExist) {
-		return l, nil
-	}
+	rows, err := saves.Load(config.DB, "rain")
 	if err != nil {
 		return nil, err
 	}
-	if err = json.Unmarshal(raw, &l.rooms); err != nil {
-		return nil, err
-	}
-	for code, r := range l.rooms {
-		if r.IdleSince.IsZero() {
-			r.IdleSince = time.Now()
+	l := &Lobby{config: config, rooms: map[string]*room{}, active: map[string]*room{}, links: map[int]*link{}, last: time.Now()}
+	for code, raw := range rows {
+		var r room
+		if err := json.Unmarshal(raw, &r); err != nil {
+			return nil, err
 		}
-		if time.Since(r.IdleSince) >= config.TTL {
-			delete(l.rooms, code)
+		if r.IdleSince.IsZero() {
+			r.IdleSince = l.last
+		}
+		if r.expired(l.last, config.TTL) {
+			if err := saves.Delete(config.DB, "rain", code); err != nil {
+				return nil, err
+			}
 			continue
 		}
+		l.rooms[code] = &r
 		for _, m := range r.Crew {
 			m.Online = false
 		}
@@ -85,21 +85,60 @@ func New(config Config) (*Lobby, error) {
 	return l, nil
 }
 
-func (l *Lobby) save() {
-	if !l.dirty {
-		return
+func (r *room) expired(now time.Time, ttl time.Duration) bool {
+	return (r.Run == nil || r.Run.finished()) && !r.IdleSince.IsZero() && now.Sub(r.IdleSince) >= ttl
+}
+
+func (r *room) seats() map[int]int {
+	seats := make(map[int]int, len(r.Crew))
+	for _, m := range r.Crew {
+		seats[m.UserID] = m.ID
 	}
-	data, err := json.Marshal(l.rooms)
-	if err == nil {
-		err = os.WriteFile(l.path, data, 0600)
-	}
+	return seats
+}
+
+func (l *Lobby) save(r *room) error {
+	err := saves.Save(l.config.DB, "rain", r.Code, r, r.seats())
+	r.dirty = err != nil
 	if err != nil {
 		log.Print("保存余潮信使房间失败 ", err)
-		return
 	}
-	l.dirty = false
-	l.nextSave = time.Now().Add(l.config.SaveInterval)
+	return err
 }
+
+// 结算画面仍可让队伍回到准备室，最终帧和每位信使的战绩一起提交。
+func (l *Lobby) finish(r *room, now time.Time) error {
+	tx, err := l.config.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := saves.Save(tx, "rain", r.Code, r, r.seats()); err != nil {
+		return err
+	}
+	s := r.Run
+	for _, m := range r.Crew {
+		p := s.player(m.ID)
+		result := map[string]any{
+			"mode": s.Mode, "difficulty": s.Difficulty, "seed": s.Seed, "phase": s.Phase,
+			"depth": s.Depth, "seconds": s.T / 60, "hero": p.Hero, "kills": p.Kills, "rescues": p.Rescues,
+		}
+		if err := saves.Record(tx, "rain", m.UserID, now.Unix(), result); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (l *Lobby) remove(r *room) error {
+	if err := saves.Delete(l.config.DB, "rain", r.Code); err != nil {
+		log.Print("删除余潮信使房间失败 ", err)
+		return err
+	}
+	delete(l.rooms, r.Code)
+	return nil
+}
+
 func (l *Lobby) broadcast(r *room, data []byte) {
 	for _, m := range r.Crew {
 		if v := l.links[m.UserID]; v != nil && v.room == r {
@@ -107,8 +146,8 @@ func (l *Lobby) broadcast(r *room, data []byte) {
 		}
 	}
 }
-func (l *Lobby) publish(r *room) {
-	l.dirty = true
+func (l *Lobby) publish(r *room) error {
+	err := l.save(r)
 	info := struct {
 		voyage
 		Code     string    `json:"code"`
@@ -118,6 +157,7 @@ func (l *Lobby) publish(r *room) {
 		Underway bool      `json:"underway"`
 	}{r.voyage, r.Code, r.Host, r.Round, r.Crew, r.Run != nil}
 	l.broadcast(r, realtime.JSON(map[string]any{"type": "lobby", "lobby": info}))
+	return err
 }
 
 func (l *Lobby) sync(r *room) {
@@ -128,10 +168,10 @@ func (l *Lobby) sync(r *room) {
 func (l *Lobby) Connect(*realtime.Client) {}
 
 func (l *Lobby) Disconnect(c *realtime.Client) { l.disconnect(c, false) }
-func (l *Lobby) disconnect(c *realtime.Client, leave bool) {
+func (l *Lobby) disconnect(c *realtime.Client, leave bool) error {
 	v := l.links[c.ID]
 	if v == nil {
-		return
+		return nil
 	}
 	delete(l.links, c.ID)
 	r, m := v.room, v.member
@@ -139,7 +179,7 @@ func (l *Lobby) disconnect(c *realtime.Client, leave bool) {
 	if s := r.Run; s != nil {
 		p := s.player(m.ID)
 		p.Input, p.Online = 0, false
-		label := " 暂时掉线"
+		label := " 已离线"
 		if leave {
 			label = " 离开了队伍"
 		}
@@ -157,18 +197,18 @@ func (l *Lobby) disconnect(c *realtime.Client, leave bool) {
 			}
 		}
 	}
-	if len(r.Crew) == 0 {
-		delete(l.rooms, r.Code)
-	}
 	next := slices.IndexFunc(r.Crew, func(p *member) bool { return p.Online })
 	if next < 0 {
+		delete(l.active, r.Code)
 		r.IdleSince = time.Now()
+		if len(r.Crew) == 0 {
+			return l.remove(r)
+		}
 	} else if r.Host == m.ID {
 		r.Host = r.Crew[next].ID
 		r.Crew[next].Ready = true
 	}
-	l.publish(r)
-	l.save()
+	return l.publish(r)
 }
 
 func roomCode() string {
@@ -191,11 +231,11 @@ type packet struct {
 func (l *Lobby) join(c *realtime.Client, a packet) {
 	fail := func(message string) { c.Send(map[string]any{"type": "error", "message": message, "fatal": true}) }
 	var r *room
+	if len(l.active) >= l.config.MaxRooms && (a.Type == "create" || l.active[strings.ToUpper(a.Code)] == nil) {
+		fail("房间已满，请稍后再试")
+		return
+	}
 	if a.Type == "create" {
-		if len(l.rooms) >= l.config.MaxRooms {
-			fail("房间已满，请稍后再试")
-			return
-		}
 		config := a.Config
 		if config.Mode != "endless" {
 			config.Mode = "story"
@@ -276,11 +316,11 @@ func (l *Lobby) join(c *realtime.Client, a packet) {
 	}
 	m.Online = true
 	r.IdleSince = time.Time{}
+	l.active[r.Code] = r
 	l.links[c.ID] = &link{c: c, room: r, member: m}
 	c.Send(map[string]any{"type": "welcome", "code": r.Code, "id": m.ID})
 	l.publish(r)
 	l.sync(r)
-	l.save()
 }
 
 func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
@@ -309,17 +349,23 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 		v.edges |= next &^ v.input
 		v.input = next
 		return
-	case "leave":
-		l.disconnect(c, true)
+	case "saveExit", "leave":
+		if err := l.disconnect(c, a.Type == "leave"); err != nil {
+			c.Send(map[string]any{"type": "error", "message": "未能保存房间变更，请重新进入房间", "fatal": true})
+			return
+		}
+		c.Send(map[string]any{"type": "left", "code": r.Code, "saved": a.Type == "saveExit"})
 		return
 	case "ready":
-		if r.Run == nil && m.ID != r.Host {
-			m.Ready = a.Ready
+		if r.Run != nil || m.ID == r.Host || m.Ready == a.Ready {
+			return
 		}
+		m.Ready = a.Ready
 	case "hero":
-		if r.Run == nil {
-			m.Hero, m.Alt, m.Ready = a.Hero, a.Alt, m.ID == r.Host
+		if r.Run != nil || m.Hero == a.Hero && m.Alt == a.Alt {
+			return
 		}
+		m.Hero, m.Alt, m.Ready = a.Hero, a.Alt, m.ID == r.Host
 	case "start":
 		if r.Host != m.ID || r.Run != nil {
 			return
@@ -353,7 +399,6 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 	}
 	l.publish(r)
 	l.sync(r)
-	l.save()
 }
 
 func (l *Lobby) Tick(now time.Time) {
@@ -362,14 +407,7 @@ func (l *Lobby) Tick(now time.Time) {
 	const frame = time.Second / 60
 	for l.remaining >= frame {
 		l.remaining -= frame
-		for code, r := range l.rooms {
-			if !r.IdleSince.IsZero() {
-				if now.Sub(r.IdleSince) >= l.config.TTL {
-					delete(l.rooms, code)
-					l.dirty = true
-				}
-				continue
-			}
+		for _, r := range l.active {
 			s := r.Run
 			if s == nil || s.finished() {
 				continue
@@ -382,13 +420,25 @@ func (l *Lobby) Tick(now time.Time) {
 				}
 			}
 			s.step(held, edges)
-			l.dirty = true
+			r.dirty = !s.finished()
+			if s.finished() {
+				if err := l.finish(r, now); err != nil {
+					log.Print("保存余潮信使战绩失败 ", err)
+				}
+			}
 			if (s.T+s.Waiting)%3 == 0 || s.finished() {
 				l.sync(r)
 			}
 		}
 	}
 	if now.After(l.nextSave) {
-		l.save()
+		l.nextSave = now.Add(l.config.SaveInterval)
+		for _, r := range l.rooms {
+			if r.expired(now, l.config.TTL) {
+				l.remove(r)
+			} else if r.dirty {
+				l.save(r)
+			}
+		}
 	}
 }

@@ -4,10 +4,10 @@ import './panels.css'
 import './battle.css'
 import { home, sky, controls, escape } from './menu.ts'
 import { type Game } from '../shared/world.ts'
-import { type Profile, type Ranking, type Response, type Request, type Listing, type Room } from '../shared/protocol.ts'
+import { type Profile, type Ranking, type Response, type Request, type Listing, type Match, type Room } from '../shared/protocol.ts'
 import { prefs, volume, sfx, score } from './sound.ts'
 import { account, adventure, button, guide, settings, modeOrder, ranking, panel } from './panels.ts'
-import { lobby, roomList, roomModes, createRoom, joinRoom, waiting, chat, modeInfo } from './rooms.ts'
+import { lobby, savedMatches, regroup, roomList, roomModes, createRoom, joinRoom, waiting, chat, modeInfo } from './rooms.ts'
 import { match, menu } from './battle.ts'
 import { network } from './network.ts'
 import { bindInput } from './input.ts'
@@ -20,6 +20,8 @@ const toast = document.querySelector<HTMLElement>('#toast')!
 let screen: Screen = 'home', modal = ''
 const profile: Profile = { id: player.id, name: player.name, stats: player.profile as Profile['stats'] }
 let cat = Number(localStorage.getItem(saveKey('cat')) || 0)
+let matches: Match[] | undefined
+const hasMatches = () => (matches ?? player.matches).length > 0
 let room: Room | null = null, list: Listing[] = []
 let filter = 0, creation = 0, chapter = 0, rankIndex = 0
 let battle: ReturnType<typeof match> | undefined
@@ -76,7 +78,7 @@ function navigate(target: Exclude<Screen, 'battle'>) {
   }
   hide()
   screen = target
-  if (target === 'home') main.innerHTML = home(profile, cat)
+  if (target === 'home') main.innerHTML = home(profile, cat, hasMatches())
   if (target === 'lobby') {
     main.innerHTML = lobby(filter)
     showList()
@@ -88,9 +90,25 @@ function send(r: Request) {
 }
 function received(msg: Response) {
   switch (msg.type) {
+    case 'matches': {
+      const hadMatches = hasMatches()
+      matches = msg.matches
+      if (screen === 'home' && hadMatches !== hasMatches()) main.innerHTML = home(profile, cat, hasMatches())
+      if (modal === 'matches') open('matches', 35, savedMatches(matches))
+      break
+    }
+    case 'saved':
+      room = null
+      navigate('home')
+      say('已保存，下次从「继续游戏」回来')
+      break
     case 'list':
       list = msg.rooms
       if (room) {
+        if (matches?.some(m => m.code === room?.code)) {
+          send({ op: 'rejoin', code: room.code })
+          return
+        }
         const dest = room.solo ? 'home' : 'lobby'
         room = null
         navigate(dest)
@@ -116,11 +134,7 @@ function received(msg: Response) {
         if (screen === 'room') main.innerHTML = waiting(room, profile.id)
         else navigate('room')
       }
-      if (room.solo && battle && battle.paused !== room.paused) {
-        battle.pause(room.paused, false)
-        if (room.paused) pauseMenu()
-        else hide()
-      }
+      syncPause()
       break
     case 'stats':
       profile.stats = msg.stats
@@ -153,7 +167,7 @@ const net = network(received, (connected, kicked) => {
 })
 
 function change(g: Game) {
-  if (g.phase === 'play') return
+  if (g.phase === 'play' || room?.paused) return
   if (g.phase === 'draft' || g.phase === 'over' || g.phase === 'round' || (g.phase === 'count' && modal === 'quit')) {
     reset()
     hide()
@@ -166,10 +180,15 @@ function start(g: Game) {
   screen = 'battle'
   document.body.classList.add('in-arena')
   battle = match(main, g, profile.id, send, change, () => room?.host === profile.id)
-  if (room?.paused) {
-    battle.pause(true, false)
-    pauseMenu()
-  }
+  syncPause()
+}
+function syncPause() {
+  if (!room || !battle) return
+  const changed = battle.paused !== room.paused
+  battle.pause(room.paused, false)
+  if (room.paused && !room.solo) open('regroup', 33, regroup(room))
+  else if (changed && room.paused) pauseMenu()
+  else if (changed) hide()
 }
 function launchSolo() {
   const floor = soloMode === 'story' ? 1 + chapter * 3 : 1
@@ -186,6 +205,10 @@ function pauseMenu() {
   open('pause', 32, menu(battle.state, battle.me))
 }
 function back() {
+  if (room?.paused && !room.solo) {
+    open('regroup', 33, regroup(room))
+    return
+  }
   if (modal) {
     if (modal === 'pause') {
       battle?.pause(false)
@@ -199,12 +222,13 @@ function back() {
 }
 function leave() {
   if (room) send({ op: 'leave' })
-  const dest = room && !room.solo ? 'lobby' : 'home'
-  room = null
-  navigate(dest)
+  else navigate('home')
 }
 function dialogQuit() {
-  open('quit', 31, panel('离开对局', 'bomb', `<p>${battle?.state.solo ? '离开后本次冒险结束，已解锁的章节会保留。' : '退出后将离开房间，本局无法再次加入。'}</p><div class="actions">${button('close','返回')}${button('leave','确认离开','danger')}</div>`))
+  open('quit', 31, panel('离开对局', 'bomb', `
+    <p>保存后可从主菜单继续游戏。</p>
+    <p>${battle?.state.solo ? '放弃后本次冒险将结束，已解锁的章节会保留。' : '放弃后你的席位会被移除，无法再回到这一局。'}</p>
+    <div class="actions">${button('save','保存并离开','blue')}${button('leave','确认放弃','danger')}</div>`))
 }
 function selectAdventure() {
   open('adventure', 51, adventure(profile, cat, soloMode === 'story', chapter))
@@ -276,6 +300,12 @@ document.addEventListener('click', async e => {
   const i = Number(value)
   if (action !== 'sound') sfx('tap')
   switch (action) {
+    case 'matches':
+      if (replaced) void net.connect()
+      open('matches', 35, savedMatches(matches ?? []))
+      break
+    case 'rejoin': send({ op: 'rejoin', code: value }); break
+    case 'save': case 'continue': send({ op: action }); break
     case 'home': case 'leave': leave(); break
     case 'close': case 'resume': back(); break
     case 'portal': returnToLobby(); break
@@ -291,7 +321,7 @@ document.addEventListener('click', async e => {
       if (room) send({ op: 'cat', index: i })
       else {
         selectAdventure()
-        main.innerHTML = home(profile, cat)
+        main.innerHTML = home(profile, cat, hasMatches())
       }
       break
     case 'startSolo': launchSolo(); break

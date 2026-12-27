@@ -12,6 +12,9 @@ func Open(s platform.Services) (platform.Game, error) {
 		return platform.Game{}, err
 	}
 	lobby := New(s.DB)
+	if err := lobby.restore(); err != nil {
+		return platform.Game{}, err
+	}
 	return platform.Game{
 		Lobby:    lobby,
 		Interval: time.Second / 30,

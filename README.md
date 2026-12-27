@@ -1,6 +1,6 @@
 # Vibe Game 游戏大厅
 
-一次注册和登录，任选《余潮信使》《爆弹喵队》《萌岛大亨》。三款游戏共用一个 Go 服务、一个端口和一套账号。登录后点击卡片即可进入，也可以用方向键和回车键选择。各游戏主菜单上的返回箭头可以回到大厅。
+一次注册和登录，任选《余潮信使》《爆弹喵队》《萌岛大亨》。三款游戏共用一个 Go 服务、一套账号和一个 PostgreSQL 数据库。用原账号登录其他设备，也能继续之前的单人游戏或联机对局。登录后点击卡片即可进入，也可以用方向键和回车键选择。各游戏主菜单上的返回箭头可以回到大厅。
 
 ![登录后的游戏大厅](docs/lobby.png)
 
@@ -8,24 +8,24 @@
 
 ## 用 Docker Compose 启动
 
-在项目根目录执行以下命令。首次构建会下载基础镜像和编译依赖。
+在项目根目录执行以下命令。首次启动会下载镜像、编译应用，并在 PostgreSQL 17 就绪后自动建表。部署到服务器前，在根目录的 `.env` 中为 `POSTGRES_PASSWORD` 设置独立密码。
 
 ```sh
 docker compose up -d --build --wait
 ```
 
-打开 [游戏大厅](http://localhost:8080/)，第一次使用时点击「注册」。昵称支持 2～12 个汉字、字母、数字、下划线或短横线，密码为 6～72 位。首次启动自动创建数据库。
+打开 [游戏大厅](http://localhost:8080/)，第一次使用时点击「注册」。昵称支持 2～12 个汉字、字母、数字、下划线或短横线，密码为 6～72 位。对外只需开放游戏端口，PostgreSQL 仅连接 Compose 内部网络。
 
 ```sh
 # 查看运行状态和日志
 docker compose ps
 docker compose logs -f vibegame
 
-# 停止服务。挂载在主机上的 data 目录会保留
+# 停止服务，保留数据库卷
 docker compose down
 ```
 
-更新代码后再次执行 `docker compose up -d --build --wait` 即可。构建阶段完成前端打包、类型检查和两端测试。运行镜像只需 Go 可执行文件及网页资源。
+更新代码后再次执行 `docker compose up -d --build --wait` 即可。构建阶段完成前端打包、类型检查和规则测试。运行镜像只需 Go 可执行文件及网页资源。
 
 ## 选择游戏
 
@@ -39,17 +39,37 @@ docker compose down
 
 登录状态保留 30 天。点击大厅右上角「退出登录」会结束当前浏览器会话，并断开该会话下三款游戏的联机连接。
 
-## 数据保存与重启
+## 保存与续玩
 
-单实例部署。主机的 `./data` 默认挂载到容器的 `/app/data`。需要备份时先停止服务，再复制整个目录。
+单人进度按账号和游戏分开保存。多人共用一份对局，服务器按账号记录每个人的席位。想下次继续，请在游戏中选「保存并离开」。确认放弃会释放自己的席位，最后一名玩家放弃后删除该局。
 
-| 数据 | 保存位置与重启行为 |
-| --- | --- |
-| 账号和会话 | `data/vibegame.db`，密码以加盐 scrypt 摘要保存。 |
-| 余潮信使 | 联机航程保存在 `data/rain.json`。全员离线时暂停计时，默认保留 30 分钟。重启后可用原账号回到房间。主动退出会释放席位。 |
-| 爆弹喵队 | 章节解锁、最高分和三种排行存入账号数据库。断线保留席位 45 秒，单人战局暂停。服务重启会结束进行中的战局。 |
-| 萌岛大亨 | 联机战绩存入账号数据库，可查看最近 10 场。断线后电脑代管，默认 90 秒内可重连。房间、消息和进行中的联机对局会在服务重启时结束，语音只在房间内转发。 |
-| 本机进度 | 余潮信使的本地航程和航海图鉴、萌岛大亨的单人存档和星章、游戏偏好等在当前浏览器按账号分开保存。更换浏览器或设备后，这些数据不会自动同步。 |
+| 游戏 | 单人进度 | 联机续玩 |
+| --- | --- | --- |
+| 余潮信使 | 「继续航程」可选择单人或同屏双人进度，航海图鉴共用 | 在「联机合作」选择房间。队友仍在线时航程继续，全员离线后暂停 |
+| 爆弹喵队 | 「继续游戏」可选择多场存档，保留关卡、道具和已拾取的载具 | 在「继续游戏」选择原房间。全员离线后暂停，重返时可等队友到齐或先继续 |
+| 萌岛大亨 | 「单人游戏 → 继续游戏」恢复当前回合，星章随账号保存 | 在「联机游戏」点「返回对局」。保存离开或全员掉线会暂停，任一归队玩家可继续，暂未归队的角色由电脑代管 |
+
+未完成的对局可跨天、跨设备、跨服务重启恢复。服务意外中断时从最近一次成功保存的进度继续。余潮信使的联机航程默认每 5 秒保存一次，爆弹喵队每秒保存一次，萌岛大亨在行动后保存。画质、按键、音量等设备偏好留在本机。聊天和语音不写入存档。
+
+《余潮信使》和《萌岛大亨》进入游戏时读取单人进度。两个设备同时推进同一个单人存档时，以最后写入的进度为准。换设备前先回到游戏大厅。如果出现「进度尚未同步」，请联网后点提示重试。
+
+## 数据与备份
+
+使用单个 Go 实例负责实时对局。账号、会话、个人进度、联机快照、席位和战绩都保存在 Compose 的 `pgdata` 命名卷中。`docker compose down` 和重建容器保留数据，`docker compose down -v` 会删除数据库卷。此版本从空库初始化，不迁移旧账号或存档。
+
+需要备份时，先让玩家保存进度，再导出数据库。备份文件请放在仓库以外的持久位置。
+
+```sh
+docker compose exec -T postgres pg_dump -U vibegame -d vibegame -Fc > ../vibegame.dump
+```
+
+恢复到**空数据库**时，先只启动 PostgreSQL，导入后再启动应用。
+
+```sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres pg_restore -U vibegame -d vibegame --exit-on-error < ../vibegame.dump
+docker compose up -d --build --wait
+```
 
 ## 部署配置
 
@@ -58,14 +78,14 @@ docker compose down
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
 | `HOST_PORT` | `8080` | 对外端口，也可填入主机地址和端口 |
-| `DATA_PATH` | `./data` | 主机数据目录 |
+| `POSTGRES_PASSWORD` | `vibegame` | 本地默认密码。首次初始化数据库卷时生效，已有数据库的密码需在 PostgreSQL 中修改 |
 | `IMAGE` | `vibegame:local` | 本地构建或远程拉取的镜像名 |
 | `COOKIE_SECURE` | `false` | 公网 HTTPS 部署时设为 `true`，登录凭证仅经 HTTPS 发送 |
-| `ROOM_TTL_SECONDS` | `1800` | 余潮信使全员离线后保留房间的秒数 |
+| `ROOM_TTL_SECONDS` | `1800` | 余潮信使全员离线后，准备室和已结算房间的保留秒数 |
 | `SAVE_INTERVAL_SECONDS` | `5` | 余潮信使联机自动保存间隔，单位为秒 |
-| `MAX_ROOMS` | `64` | 余潮信使的房间上限，含待重连的房间 |
+| `MAX_ROOMS` | `64` | 余潮信使有玩家在线的房间数上限 |
 | `TURN_SECONDS` | `45` | 萌岛大亨每步操作的等待秒数，超时由电脑代操作 |
-| `RECONNECT_SECONDS` | `90` | 萌岛大亨断线保留席位的秒数 |
+| `RECONNECT_SECONDS` | `90` | 萌岛大亨断线后自动接回原位的秒数，超时可从列表重返未结束的对局 |
 
 反向代理需把站点根路径和各子路径转到同一服务，保留原始 `Host`，为 `/ws/` 转发 WebSocket 升级请求。浏览器语音需要 HTTPS 或本机地址，并需要允许使用麦克风。[健康检查](http://localhost:8080/health) 返回 `{"ok":true}`。
 
@@ -75,14 +95,24 @@ docker compose down
 
 ## 本地开发
 
-需要 Go 1.26 及以上、Node.js 24.12 及以上。在根目录安装一次依赖，启动整站可用以下命令。
+需要 Go 1.26 及以上、Node.js 24.12 及以上和 PostgreSQL。使用 Docker Compose 启动独立的开发数据库时，在根目录执行以下命令。
 
 ```sh
 npm ci
+npm run db:up
 npm run dev
 ```
 
-整站开发地址为 [localhost:8080](http://localhost:8080/)。也可以先 `npm run build`，再运行 `go run ./cmd/vibegame`。直接启动 Go 时默认监听所有网卡，`HOST`、`PORT`、`DATA_DIR`、`DIST_DIR` 默认分别为空、`8080`、`data`、`dist`。`npm run dev` 默认只在本机监听。
+整站开发地址为 [localhost:8080](http://localhost:8080/)。开发数据库只在本机 `127.0.0.1:55432` 监听，使用独立卷。运行 `npm run db:down` 停止开发数据库并保留数据。
+
+使用现有 PostgreSQL 时，跳过 `npm run db:up`，设置 `DATABASE_URL` 为开发库的 PostgreSQL 连接地址。以下地址对应本项目的开发数据库。
+
+```sh
+export DATABASE_URL='postgres://vibegame:vibegame@127.0.0.1:55432/vibegame?sslmode=disable'
+export TEST_DATABASE_URL="$DATABASE_URL"
+```
+
+`npm run dev` 默认只在本机监听。直接启动 Go 服务时先设置 `DATABASE_URL` 或标准 `PGHOST`、`PGUSER`、`PGPASSWORD`、`PGDATABASE` 等变量，再运行 `npm run build` 和 `go run ./cmd/vibegame`。`HOST`、`PORT`、`DIST_DIR` 默认分别为所有网卡、`8080` 和 `dist`。
 
 ### 单独开发一款游戏
 
@@ -92,7 +122,7 @@ npm run dev
 | [爆弹喵队](games/bman/) | `npm run dev -- bman` | [8082](http://localhost:8082/) |
 | [萌岛大亨](games/rich/) | `npm run dev -- rich` | [8083](http://localhost:8083/) |
 
-三个命令可以同时运行。每个服务只编译选中的游戏和公共代码，使用 `.tmp/games/<id>/` 下独立的网页与存档，浏览器登录也分开保存。验证同一账号切换游戏请使用整站模式。
+三个命令可以同时运行。每个服务只编译选中的游戏和公共代码，使用自己的 `.tmp/games/<id>/dist/` 网页、按游戏和端口区分的数据库 schema 及独立登录 Cookie。验证同一账号切换游戏请使用整站模式。
 
 ```sh
 # 修改余潮信使时，按需要选用
@@ -103,7 +133,7 @@ npm run build -- rain
 npm run test:browser -- rain
 ```
 
-省略 `-- rain` 即可处理整站。浏览器测试会自行编译、注册临时玩家并启动独立服务。可用 `CHROME_PATH` 指定 Chrome 或 Chromium，设置 `SCREENSHOTS=1` 将截图保存在 `.tmp/`。
+省略 `-- rain` 即可处理整站。设置 `TEST_DATABASE_URL` 后，Go 测试会运行 PostgreSQL 集成用例。浏览器测试会自行编译、创建临时 schema、注册临时玩家并启动独立服务。可用 `CHROME_PATH` 指定 Chrome 或 Chromium，设置 `SCREENSHOTS=1` 将截图保存在 `.tmp/`。
 
 ### 新增游戏
 

@@ -30,6 +30,7 @@ export type Player = Seat & {
 }
 type Lot = { owner: number; level: number }
 export type Game = {
+  seed?: number
   map: number
   limit: number
   round: number
@@ -65,8 +66,13 @@ export type Action = {
 }
 export const priceText = (n: number) => n.toLocaleString('zh-CN')
 export const moveDuration = (g: Game) => (g.dice.length ? 660 : 90) + 165 * g.path.length
-function pick<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)]
+// 单人局沿用对战回放的随机序列，存档时连同下一次掷骰、抽牌和电脑决策一起保留。
+function random(g: Game) {
+  g.seed = (Math.imul(1664525, g.seed!) + 1013904223) >>> 0
+  return g.seed / 4294967296
+}
+function pick<T>(arr: T[], g?: Game): T {
+  return arr[Math.floor((g ? random(g) : Math.random()) * arr.length)]
 }
 function note(g: Game, text: string, kind = 'normal', recipient?: number) {
   g.events.unshift({ text, actor: g.turn, kind, seq: g.seq + 1, recipient })
@@ -84,6 +90,7 @@ export function createGame(map: number, limit: number, seats: Seat[], difficulty
   return {
     map,
     limit,
+    seed: Math.floor(Math.random() * 4294967296),
     round: 1,
     turn: 0,
     seq: 0,
@@ -153,7 +160,7 @@ function baseline(g: Game, z: number) {
 function closingBell(g: Game) {
   for (const [z, history] of g.market.entries()) {
     const last = history.at(-1)!
-    const price = last + Math.round((baseline(g, z) - last) * 0.24) + pick([-22, -12, -6, 4, 13, 21])
+    const price = last + Math.round((baseline(g, z) - last) * 0.24) + pick([-22, -12, -6, 4, 13, 21], g)
     history.push(Math.max(40, price))
   }
   if (g.round % 4 !== 0) return
@@ -215,7 +222,7 @@ function draw(g: Game, n = 1) {
   const p = g.players[g.turn]
   const obtained: Card[] = []
   for (let j = 0; j < n + Number(g.map === 3) && p.hand.length < 6; j++) {
-    const card = pick(deck)
+    const card = pick(deck, g)
     p.hand.push(card)
     obtained.push(card)
   }
@@ -400,13 +407,13 @@ function settle(g: Game) {
         break
       }
       g.sale = []
-      while (g.sale.length < 3) g.sale.push(pick(deck.filter((k) => !g.sale.includes(k))))
+      while (g.sale.length < 3) g.sale.push(pick(deck.filter((k) => !g.sale.includes(k)), g))
       note(g, p.name + ' 来到道具店')
       g.phase = 'shop'
       break
     case 'gold': {
       p.report.treasures++
-      const reward = pick([350, 500, 800]) * (g.map === 4 ? 2 : 1)
+      const reward = pick([350, 500, 800], g) * (g.map === 4 ? 2 : 1)
       p.cash += reward
       note(g, p.name + ' 挖到 ' + reward + ' 金币', 'coin')
       break
@@ -423,7 +430,7 @@ function settle(g: Game) {
       pay(g, 250)
       break
     case 'event': {
-      switch (pick([0, 1, 2, 3, 4, 5])) {
+      switch (pick([0, 1, 2, 3, 4, 5], g)) {
         case 0:
           p.shields++
           note(g, '海岛精灵送来免租盾', 'shield')
@@ -448,7 +455,7 @@ function settle(g: Game) {
         case 5: {
           const lots = g.lots.filter((l) => l.owner === g.turn && l.level < 4)
           if (lots.length) {
-            pick(lots).level++
+            pick(lots, g).level++
             note(g, '工匠造访，一处房产免费升级', 'home')
           } else draw(g)
         }
@@ -474,7 +481,7 @@ export function targets(g: Game, key: Card) {
       return []
   }
 }
-const die = () => 1 + Math.floor(Math.random() * 6)
+const die = (g: Game) => 1 + Math.floor(random(g) * 6)
 function playCard(g: Game, index: number, target: number) {
   const p = g.players[g.turn],
     key = p.hand[index]
@@ -490,10 +497,10 @@ function playCard(g: Game, index: number, target: number) {
       move(g, [target])
       break
     case 'boost':
-      move(g, [die(), die()])
+      move(g, [die(g), die(g)])
       break
     case 'back':
-      move(g, [die()], true)
+      move(g, [die(g)], true)
       break
     case 'build':
       g.lots[target].level++
@@ -559,7 +566,7 @@ export function act(g: Game, a: Action): boolean {
     i = a.index ?? -1
   switch (g.phase) {
     case 'roll':
-      if (a.type === 'roll') move(g, [die()])
+      if (a.type === 'roll') move(g, [die(g)])
       else if (a.type === 'trade') {
         const count = a.target ?? 0
         if (
@@ -669,7 +676,7 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
     return value + t.price * (1 + l.level)
   }
   if (g.phase === 'fork') {
-    if (relaxed && Math.random() < 0.7) return { type: 'fork', index: pick([0, 1]) }
+    if (relaxed && random(g) < 0.7) return { type: 'fork', index: pick([0, 1], g) }
     const best = paths(g, g.remaining, g.reverse).sort((a, b) => score(b) - score(a))[0]
     const tile = boards[g.map][p.pos]
     return { type: 'fork', index: (g.reverse ? tile.back : tile.next).indexOf(best[0]) }
@@ -715,7 +722,7 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
     if (count > 0 && edges[index] >= (expert ? 4 : 9) && (expert || p.cash > 1500 + count * prices[index]))
       return { type: 'trade', index, target: count }
   }
-  if (!g.used && (!relaxed || Math.random() > 0.42)) {
+  if (!g.used && (!relaxed || random(g) > 0.42)) {
     const order: Card[] = expert
       ? ['build', 'magnet', 'break', 'steer', 'shield', 'boost', 'stop', 'back', 'swap', 'mine']
       : ['build', 'magnet', 'break', 'steer', 'shield', 'mine', 'boost', 'stop', 'back', 'swap']
@@ -726,9 +733,9 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
       if (cards[key].target && !opts.length) continue
       if (key === 'steer') {
         // 首轮有时留牌，估值接近时分散投资，避免每局都按座次抢同一排房子。
-        if (!expert && g.round === 1 && Math.random() < 0.4) continue
+        if (!expert && g.round === 1 && random(g) < 0.4) continue
         const scores = opts.map(
-          (step) => Math.max(...paths(g, step).map(score)) + Math.random() * (expert ? 35 : 180),
+          (step) => Math.max(...paths(g, step).map(score)) + random(g) * (expert ? 35 : 180),
         )
         if (expert && left > 2 && p.hand.length < 5 && Math.max(...scores) < 245) continue
         return { type: 'card', index, target: opts[scores.indexOf(Math.max(...scores))] }
@@ -750,9 +757,9 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
         const sites = trapSites(g)
         const far = opts.filter((i) => sites.get(i)!.steps >= 5)
         if (!far.length) continue
-        return { type: 'card', index, target: pick(far) }
+        return { type: 'card', index, target: pick(far, g) }
       }
-      return { type: 'card', index, target: pick(opts) }
+      return { type: 'card', index, target: pick(opts, g) }
     }
   }
   return { type: 'roll' }

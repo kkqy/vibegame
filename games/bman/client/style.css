@@ -185,3 +185,9 @@ kbd.space { margin-left: .9rem; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .avatar { image-rendering: auto; overflow: hidden; pointer-events: none; }
+
+.tile.saved { --light: var(--gold); color: var(--gold); }
+@media (max-width: 540px) {
+  .footbar:has(.saved) .tile { padding-inline: .75rem; }
+  .footbar:has(.saved) .pixel { display: none; }
+}

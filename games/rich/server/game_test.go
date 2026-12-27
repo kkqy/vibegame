@@ -3,10 +3,6 @@ package rich
 import (
 	"encoding/json"
 	"testing"
-	"time"
-
-	"github.com/kkqy/vibegame/internal/account"
-	"github.com/kkqy/vibegame/internal/realtime"
 )
 
 func TestAllBoardsMatchLocalGame(t *testing.T) {
@@ -34,15 +30,11 @@ func TestAllBoardsMatchLocalGame(t *testing.T) {
 }
 
 func TestPrivateHandAndTurnSequence(t *testing.T) {
-	l := New(nil, 45*time.Second, 90*time.Second)
-	a := &realtime.Client{User: account.User{ID: 1, Name: "一号"}}
-	b := &realtime.Client{User: account.User{ID: 2, Name: "二号"}}
-	seats := []seat{{ID: a.ID, Name: a.Name}, {ID: b.ID, Name: b.Name, Hero: 1}}
-	r := &room{summary: summary{Host: a.ID}, Members: []*member{{seat: seats[0], Online: true}, {seat: seats[1], Online: true}},
+	seats := []seat{{ID: 1, Name: "一号"}, {ID: 2, Name: "二号", Hero: 1}}
+	r := &room{summary: summary{Host: 1}, Members: []*member{{seat: seats[0], Online: true}, {seat: seats[1], Online: true}},
 		Game: newGame(0, 12, seats, 0, nil)}
-	l.membership[a.ID], l.membership[b.ID] = r, r
-	v := r.view(a.ID)
-	if v.Game.Players[1].Hand[0] != "back" || r.view(b.ID).Game.Players[1].Hand[0] != "steer" || r.Game.Players[0].Hand[0] != "steer" {
+	v := r.view(1)
+	if v.Game.Players[1].Hand[0] != "back" || r.view(2).Game.Players[1].Hand[0] != "steer" || r.Game.Players[0].Hand[0] != "steer" {
 		t.Fatal("手牌应只向持有人展示")
 	}
 	g := r.Game
@@ -50,7 +42,7 @@ func TestPrivateHandAndTurnSequence(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"op":"play","seq":0,"action":{"type":"trade","index":0,"target":2}}`), &cmd); err != nil {
 		t.Fatal(err)
 	}
-	if l.handle(b, cmd) == "" || l.handle(a, cmd) != "" || l.handle(a, cmd) == "" || g.Players[0].Shares[0] != 2 || g.Seq != 1 {
+	if r.play(2, cmd) || !r.play(1, cmd) || r.play(1, cmd) || g.Players[0].Shares[0] != 2 || g.Seq != 1 {
 		t.Fatal("仅当前玩家可以执行一次本回合交易")
 	}
 	var missing action

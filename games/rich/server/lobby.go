@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkqy/vibegame/internal/realtime"
+	"github.com/kkqy/vibegame/internal/saves"
 )
 
 type member struct {
@@ -25,15 +26,17 @@ type member struct {
 }
 
 type summary struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Locked  bool   `json:"locked"`
-	Host    int    `json:"host"`
-	Map     int    `json:"map"`
-	Rounds  int    `json:"rounds"`
-	Bots    int    `json:"bots"`
-	Players int    `json:"players"`
-	Playing bool   `json:"playing"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Locked  bool     `json:"locked"`
+	Host    int      `json:"host"`
+	Map     int      `json:"map"`
+	Rounds  int      `json:"rounds"`
+	Bots    int      `json:"bots"`
+	Players int      `json:"players"`
+	Playing bool     `json:"playing"`
+	Round   int      `json:"round,omitzero"`
+	Names   []string `json:"names,omitempty"`
 }
 type message struct {
 	ID   int    `json:"id"`
@@ -48,6 +51,7 @@ type room struct {
 	Messages []message `json:"messages"`
 	Game     *game     `json:"game,omitzero"`
 	Deadline int64     `json:"deadline"`
+	Paused   bool      `json:"paused"`
 	password string
 	due      time.Time
 	serial   int
@@ -75,20 +79,33 @@ func New(db *sql.DB, turn, reconnect time.Duration) *Lobby {
 	return &Lobby{db: db, turn: turn, reconnect: reconnect, rooms: map[string]*room{}, membership: map[int]*room{}, clients: map[int]*realtime.Client{}, pending: map[int]time.Time{}}
 }
 
+// 等待室公开可见，已开局的房间只列给仍有席位的账号。
 func (l *Lobby) listings(target *realtime.Client) {
-	rooms := []summary{}
+	waiting := []summary{}
+	matches := map[int][]summary{}
 	for _, r := range l.rooms {
-		r.Players, r.Playing = len(r.Members), r.Game != nil
-		rooms = append(rooms, r.summary)
+		info := r.summary
+		info.Players = len(r.Members)
+		if r.Game == nil {
+			waiting = append(waiting, info)
+		} else if r.active() {
+			info.Playing, info.Round = true, r.Game.Round
+			for _, m := range r.Members {
+				info.Names = append(info.Names, m.Name)
+			}
+			for _, m := range r.Members {
+				matches[m.ID] = append(matches[m.ID], info)
+			}
+		}
 	}
-	slices.SortFunc(rooms, func(a, b summary) int { return strings.Compare(a.ID, b.ID) })
-	data := realtime.JSON(map[string]any{"type": "lobby", "rooms": rooms})
-	if target != nil {
-		target.Text(data)
-		return
-	}
+	byID := func(a, b summary) int { return strings.Compare(a.ID, b.ID) }
+	slices.SortFunc(waiting, byID)
 	for _, c := range l.clients {
-		c.Text(data)
+		if target == nil || c == target {
+			mine := append([]summary{}, matches[c.ID]...)
+			slices.SortFunc(mine, byID)
+			c.Send(map[string]any{"type": "lobby", "rooms": append(mine, waiting...)})
+		}
 	}
 }
 
@@ -116,7 +133,7 @@ func (r *room) view(id int) room {
 
 func (l *Lobby) publish(r *room) {
 	for _, m := range r.Members {
-		if c := l.clients[m.ID]; c != nil {
+		if c := l.clients[m.ID]; m.Online && c != nil {
 			c.Send(map[string]any{"type": "room", "room": r.view(m.ID)})
 		}
 	}
@@ -126,7 +143,7 @@ func (l *Lobby) schedule(r *room) {
 	r.Deadline = 0
 	r.due = time.Time{}
 	g := r.Game
-	if g == nil || g.Phase == "over" {
+	if !r.active() || r.Paused {
 		return
 	}
 	p := g.current()
@@ -170,50 +187,73 @@ func (l *Lobby) Disconnect(c *realtime.Client) {
 	}
 	m := r.member(c.ID)
 	m.Online, m.Mic, m.Ready = false, false, false
-	if r.Game != nil && r.Game.current().ID == c.ID {
-		l.schedule(r)
+	if r.active() {
+		if !slices.ContainsFunc(r.Members, func(p *member) bool { return p.Online }) {
+			r.Paused = true
+		}
+		if r.Paused || r.Game.current().ID == c.ID {
+			l.schedule(r)
+		}
 	}
 	l.publish(r)
 	l.pending[c.ID] = time.Now().Add(l.reconnect)
 }
-func (l *Lobby) leave(id int) {
-	r := l.membership[id]
-	if r == nil {
-		return
-	}
+
+// 离开当前连接时可以保留席位，之后同一个账号能选择重返哪一局。
+func (l *Lobby) detach(id int) {
 	delete(l.pending, id)
 	delete(l.membership, id)
 	if c := l.clients[id]; c != nil {
 		c.Send(map[string]any{"type": "room", "room": nil})
 	}
+}
+
+func (r *room) transferHost() {
+	next := r.Members[0]
+	for _, m := range r.Members {
+		if m.Online {
+			next = m
+			break
+		}
+	}
+	r.Host = next.ID
+	next.VoiceLocked, next.TextLocked = false, false
+}
+
+func (l *Lobby) leave(id int) {
+	r := l.membership[id]
+	if r == nil {
+		return
+	}
 	r.Members = slices.DeleteFunc(r.Members, func(m *member) bool { return m.ID == id })
 	if len(r.Members) == 0 {
+		if r.active() {
+			if err := saves.Delete(l.db, "rich", r.ID); err != nil {
+				log.Print("删除萌岛大亨存档失败 ", err)
+			}
+		}
 		delete(l.rooms, r.ID)
 	} else {
 		if r.Host == id {
-			next := r.Members[0]
-			for _, m := range r.Members {
-				if m.Online {
-					next = m
-					break
-				}
-			}
-			r.Host = next.ID
-			next.VoiceLocked, next.TextLocked = false, false
+			r.transferHost()
 		}
-		if g := r.Game; g != nil {
-			for i := range g.Players {
-				if g.Players[i].ID == id {
-					g.Players[i].Bot = true
-					if i == g.Turn {
-						l.schedule(r)
-					}
-					break
+		if r.active() {
+			for i, p := range r.Game.Players {
+				if p.ID == id {
+					r.Game.Players[i].Bot = true
 				}
 			}
+			if !slices.ContainsFunc(r.Members, func(p *member) bool { return p.Online }) {
+				r.Paused = true
+			}
+			if r.Paused || r.Game.current().ID == id {
+				l.schedule(r)
+			}
+			l.autosave(r)
 		}
 		l.publish(r)
 	}
+	l.detach(id)
 	l.listings(nil)
 }
 
@@ -228,6 +268,12 @@ type request struct {
 	Action                            *action
 }
 
+func (r *room) play(id int, a request) bool {
+	g := r.Game
+	return !r.Paused && g != nil && a.Seq == g.Seq && g.current().ID == id && a.Action != nil &&
+		g.Phase != "move" && g.Phase != "next" && g.act(*a.Action)
+}
+
 func (l *Lobby) Receive(c *realtime.Client, data []byte, isAudio bool) {
 	if isAudio {
 		r := l.membership[c.ID]
@@ -238,7 +284,7 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, isAudio bool) {
 		frame := binary.BigEndian.AppendUint32(nil, uint32(c.ID))
 		frame = append(frame, data...)
 		for _, m := range r.Members {
-			if peer := l.clients[m.ID]; peer != nil && peer != c {
+			if peer := l.clients[m.ID]; m.Online && peer != nil && peer != c {
 				peer.Audio(frame)
 			}
 		}
@@ -266,6 +312,22 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 	}
 	if a.Password != nil && utf8.RuneCountInString(*a.Password) > 32 {
 		return "房间密码最多 32 位"
+	}
+	if a.Op == "return" {
+		if r != nil {
+			return "请先离开当前房间"
+		}
+		r = l.rooms[a.ID.String()]
+		if r == nil || !r.active() || r.member(id) == nil {
+			return "这局已结束或没有你的席位"
+		}
+		l.membership[id] = r
+		r.member(id).Online = true
+		if r.Game.current().ID == id {
+			l.schedule(r)
+		}
+		l.publish(r)
+		return ""
 	}
 	if a.Op == "create" || a.Op == "join" {
 		if r != nil {
@@ -327,6 +389,25 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 	}
 	m := r.member(id)
 	switch a.Op {
+	case "save":
+		if !r.active() {
+			return "只能保存进行中的对局"
+		}
+		if err := l.save(r); err != nil {
+			log.Print("萌岛大亨保存失败 ", err)
+			return "暂时无法保存，请稍后重试"
+		}
+		r.Paused = true
+		m.Online, m.Ready, m.Mic = false, false, false
+		l.detach(id)
+		l.schedule(r)
+		l.listings(c)
+	case "resume":
+		if !r.active() || !r.Paused {
+			return "对局未暂停"
+		}
+		r.Paused = false
+		l.schedule(r)
 	case "say":
 		if m.TextLocked {
 			return "房主已将你禁言"
@@ -343,7 +424,7 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 		}
 		data := realtime.JSON(map[string]any{"type": "message", "message": msg})
 		for _, m := range r.Members {
-			if peer := l.clients[m.ID]; peer != nil {
+			if peer := l.clients[m.ID]; m.Online && peer != nil {
 				peer.Text(data)
 			}
 		}
@@ -372,6 +453,9 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 			}
 		default:
 			return "请选择文字或语音"
+		}
+		if r.active() {
+			l.autosave(r)
 		}
 	case "configure":
 		if r.Game != nil || id != r.Host {
@@ -431,13 +515,18 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 			seats = append(seats, p.seat)
 		}
 		r.Game = newGame(r.Map, r.Rounds, seats, r.Bots, nil)
+		if err := l.save(r); err != nil {
+			log.Print("萌岛大亨开局失败 ", err)
+			r.Game = nil
+			return "暂时无法保存，请稍后重试"
+		}
 		l.schedule(r)
 		l.listings(nil)
 	case "play":
-		g := r.Game
-		if g == nil || a.Seq != g.Seq || g.current().ID != id || a.Action == nil || g.Phase == "move" || g.Phase == "next" || !g.act(*a.Action) {
+		if !r.play(id, a) {
 			return "现在无法执行该操作"
 		}
+		l.autosave(r)
 		l.schedule(r)
 	case "reset":
 		if r.Host != id || r.Game == nil || r.Game.Phase != "over" {
@@ -465,10 +554,21 @@ func (l *Lobby) score(r *room, now time.Time) {
 		}
 		results = append(results, Result{UID: p.ID, Hero: p.Hero, Map: g.Map, Rounds: g.Round, Place: place + 1, Total: len(g.Players), Wealth: g.assets(i), Ended: now.UnixMilli()})
 	}
-	if err := l.saveResults(results); err != nil {
+	if err := l.saveResults(r.ID, results); err != nil {
 		log.Print("保存萌岛大亨战绩失败 ", err)
 		return
 	}
+	// 结算包括代管中的原玩家；新等待室只保留仍在这间房的人。
+	r.Members = slices.DeleteFunc(r.Members, func(m *member) bool {
+		if !m.Online && l.membership[m.ID] == r {
+			l.detach(m.ID)
+		}
+		return !m.Online
+	})
+	if r.member(r.Host) == nil {
+		r.transferHost()
+	}
+	l.listings(nil)
 	for _, v := range results {
 		if c := l.clients[v.UID]; c != nil {
 			record, err := l.record(v.UID)
@@ -483,16 +583,26 @@ func (l *Lobby) score(r *room, now time.Time) {
 func (l *Lobby) Tick(now time.Time) {
 	for id, deadline := range l.pending {
 		if now.After(deadline) {
-			l.leave(id)
+			if l.membership[id].active() {
+				l.detach(id)
+			} else {
+				l.leave(id)
+			}
 		}
 	}
 	for _, r := range l.rooms {
 		if r.due.IsZero() || now.Before(r.due) {
 			continue
 		}
+		round := r.Game.Round
 		r.Game.act(r.Game.auto())
 		if r.Game.Phase == "over" {
 			l.score(r, now)
+		} else {
+			l.autosave(r)
+			if r.Game.Round != round {
+				l.listings(nil)
+			}
 		}
 		l.schedule(r)
 		l.publish(r)

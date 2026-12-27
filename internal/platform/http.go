@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/kkqy/vibegame/internal/account"
+	"github.com/kkqy/vibegame/internal/saves"
 )
 
 func reply(w http.ResponseWriter, status int, value any) {
@@ -80,7 +81,11 @@ func (a *application) changeSession(w http.ResponseWriter, r *http.Request) {
 
 func (a *application) routes(files fs.FS) (http.Handler, error) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
+		if err := a.users.DB().PingContext(r.Context()); err != nil {
+			reply(w, http.StatusServiceUnavailable, map[string]bool{"ok": false})
+			return
+		}
 		reply(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	for _, p := range []string{"register", "login", "logout"} {
@@ -115,6 +120,25 @@ func (a *application) routes(files fs.FS) (http.Handler, error) {
 	pages := map[string]mountedGame{"/": {}}
 	for id, game := range a.games {
 		protected("GET /ws/"+id, game.hub.Serve)
+		for _, slot := range game.SaveSlots {
+			protected("PUT /api/"+id+"/saves/"+slot, func(w http.ResponseWriter, r *http.Request, s *account.Session) {
+				// 浏览器可能在另一标签页切换了账号。存档归属始终以当前会话为准。
+				if r.Header.Get("X-Player-ID") != strconv.Itoa(s.ID) {
+					reply(w, http.StatusConflict, map[string]string{"error": "登录账号已变更"})
+					return
+				}
+				var state json.RawMessage
+				if err := json.NewDecoder(r.Body).Decode(&state); err != nil {
+					reply(w, http.StatusBadRequest, map[string]string{"error": "无法读取游戏进度"})
+					return
+				}
+				if err := saves.Write(a.users.DB(), id, s.ID, slot, state); err != nil {
+					problem(w, err)
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+		}
 		for path, query := range game.Queries {
 			protected("GET /api/"+id+"/"+path, func(w http.ResponseWriter, r *http.Request, s *account.Session) {
 				result, err := query(s.ID, r.URL.Query())
@@ -165,10 +189,16 @@ func (a *application) routes(files fs.FS) (http.Handler, error) {
 						return
 					}
 				}
+				library, err := saves.Read(a.users.DB(), strings.Trim(route, "/"), s.ID)
+				if err != nil {
+					problem(w, err)
+					return
+				}
 				data = struct {
 					account.User
+					saves.Library
 					Profile any `json:"profile,omitzero"`
-				}{s.User, profile}
+				}{s.User, library, profile}
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			if err := page.Execute(w, data); err != nil {

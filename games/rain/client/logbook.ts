@@ -112,7 +112,7 @@ export function archive(section=0) {
     content=`${section===6?'<p class="drill-tip">到访海域即可解锁对应守卫。演练只记录最快时间，不影响航程和武器解锁。</p>':''}<div class="entries">${rows}</div>`
   }
   panel('航海图鉴','book',`<div class="seg chapters">${nav}</div>
-    <div class="rack"><div class="section-title"><h3>${titles[section]}</h3><small>${counts[section] || '保存在此设备'}</small></div>
+    <div class="rack"><div class="section-title"><h3>${titles[section]}</h3><small>${counts[section] || '随账号保存'}</small></div>
     ${content}</div>`,'wide archive')
   itemImages(layer)
   for(const el of layer.querySelectorAll<HTMLCanvasElement>('.guard canvas')) {
@@ -269,9 +269,10 @@ export function pause(s:Run,roomCode?:string) {
     <div class="voyage"><h3>${region.name} · 第 ${s.depth} 段 · ${duration(s.t)}</h3>
       <div>${task}</div>
       <small>${modes[s.mode]}${s.rule?' · '+dispatches[s.rule][0]:''} · 种子 ${escape(s.seed)}</small></div>
-    ${button('continue','继续航程','primary','play')}${button('inventory','地图与背包','','book')}${button('settings','游戏设置','','gear')}
+    ${button('continue','继续航程','primary','play')}${roomCode?button('saveExit','保存并离开','','back'):''}
+    ${button('inventory','地图与背包','','book')}${button('settings','游戏设置','','gear')}
     ${button('help','操作指南','','mail')}${roomCode?button('copy','复制邀请链接','','copy'):''}
-    ${button(roomCode?'leave':'saveExit',roomCode?'退出房间':'保存并返回标题','','back')}</div>`,roomCode?'small pause-sheet online':'small pause-sheet')
+    ${roomCode?button('abandon','放弃席位','danger'):button('saveExit','保存并返回标题','','back')}</div>`,roomCode?'small pause-sheet online':'small pause-sheet')
 }
 
 export function result(s:Run,network:boolean,host:boolean,id:number) {

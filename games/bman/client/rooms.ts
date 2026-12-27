@@ -1,5 +1,5 @@
 import { cats, modes, type Mode } from '../shared/content.ts'
-import { messages, type Listing, type Room } from '../shared/protocol.ts'
+import { messages, type Listing, type Match, type Room } from '../shared/protocol.ts'
 import { icon } from './art.ts'
 import { escape, tile } from './menu.ts'
 import { button, catPicker, modeOrder, panel, tabs } from './panels.ts'
@@ -86,4 +86,21 @@ export function waiting(r: Room, id: number) {
 }
 export function chat() {
   return panel('快捷消息', 'group', '<div class="quick">' + messages.map((m, i) => button('message:' + i, m)).join('') + '</div>')
+}
+
+export function savedMatches(matches: Match[]) {
+  const entries = matches.map(m => `<div class="split tale">
+    <div><strong>${m.solo ? '单人' : escape(m.title)} · ${modes[m.mode]}</strong>
+    <p class="sub">第 ${m.mode === 'pvp' ? m.round + ' 回合' : m.floor + ' 关'}　#${m.code}</p></div>
+    ${button('rejoin:' + m.code, '继续', 'gold')}</div>`)
+  return panel('继续游戏', 'paw', entries.join('') || '<p class="center">暂无未完成的对局</p>')
+}
+
+export function regroup(room: Room) {
+  const offline = room.seats.filter(s => !s.online).map(s => escape(s.name)).join('、')
+  return panel('等待队友归队', 'group', `
+    <p>房号 <strong>${room.code}</strong>　还在等 ${offline}</p>
+    <p class="tale">人齐后自动继续。也可以先开始，队友回来后仍能加入。</p>
+    <div class="actions">${button('save', '保存并离开')}${button('continue', '先继续', 'gold')}</div>
+    <div class="actions">${button('quit', '放弃本局', 'danger')}</div>`, '')
 }

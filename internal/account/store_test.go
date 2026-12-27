@@ -1,13 +1,15 @@
-package account
+package account_test
 
 import (
-	"path/filepath"
 	"testing"
+
+	"github.com/kkqy/vibegame/internal/account"
+	"github.com/kkqy/vibegame/internal/testdb"
 )
 
 func TestSessionAfterRestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "games.db")
-	store, err := Open(path)
+	dsn := testdb.URL(t)
+	store, err := account.Open(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -18,7 +20,7 @@ func TestSessionAfterRestart(t *testing.T) {
 	if err = store.Close(); err != nil {
 		t.Fatal(err)
 	}
-	reopened, err := Open(path)
+	reopened, err := account.Open(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}

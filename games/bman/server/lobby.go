@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kkqy/vibegame/internal/realtime"
+	"github.com/kkqy/vibegame/internal/saves"
 )
 
 type seat struct {
@@ -68,7 +69,7 @@ func New(db *sql.DB) *Lobby {
 func (l *Lobby) broadcast(t *table, msg any) {
 	data := realtime.JSON(msg)
 	for _, s := range t.Seats {
-		if c := l.clients[s.ID]; c != nil {
+		if c := l.clients[s.ID]; c != nil && s.Online {
 			c.Text(data)
 		}
 	}
@@ -80,7 +81,7 @@ func (l *Lobby) announce(t *table) {
 func (l *Lobby) listings(target *realtime.Client) {
 	rooms := []listing{}
 	for _, t := range l.tables {
-		if !t.Solo {
+		if !t.Solo && !t.Paused {
 			rooms = append(rooms, t.listing)
 		}
 	}
@@ -100,31 +101,66 @@ func (l *Lobby) Connect(c *realtime.Client) {
 	l.clients[c.ID] = c
 	delete(l.absent, c.ID)
 	if t := l.playing[c.ID]; t != nil {
-		t.seat(c.ID).Online = true
-		l.announce(t)
-		if t.game != nil {
-			c.Send(map[string]any{"type": "game", "state": t.game})
-		}
+		l.rejoin(t, c)
 	} else {
+		l.matches(c)
 		l.listings(c)
+	}
+}
+
+// 全体真人离开后暂停，多人回来时等人到齐，或由已归队玩家选择先继续。
+func (t *table) syncPause() {
+	if !t.active() {
+		return
+	}
+	online, humans := 0, 0
+	for _, s := range t.Seats {
+		if !s.Bot {
+			humans++
+			if s.Online {
+				online++
+			}
+		}
+	}
+	if online == 0 {
+		t.Paused = true
+	} else if online == humans && (!t.Solo || t.game.Phase == "draft") {
+		t.Paused = false
+	}
+}
+
+func (l *Lobby) rejoin(t *table, c *realtime.Client) {
+	l.playing[c.ID] = t
+	t.seat(c.ID).Online = true
+	t.syncPause()
+	l.announce(t)
+	if t.game != nil {
+		c.Send(map[string]any{"type": "game", "state": t.game})
 	}
 }
 
 func (l *Lobby) Disconnect(c *realtime.Client) {
 	delete(l.clients, c.ID)
 	if t := l.playing[c.ID]; t != nil {
-		l.absent[c.ID] = time.Now().Add(45 * time.Second)
-		t.seat(c.ID).Online = false
-		if t.game != nil {
-			p := t.game.player(c.ID)
-			p.Dir, p.Queued = -1, -1
-			if t.Solo {
-				t.Paused = true
-			}
+		l.offline(t, c.ID)
+		if t.active() {
+			l.autosave(t)
+		} else {
+			l.absent[c.ID] = time.Now().Add(45 * time.Second)
 		}
-		l.announce(t)
 	}
 }
+
+func (l *Lobby) offline(t *table, id int) {
+	t.seat(id).Online = false
+	if t.active() {
+		p := t.game.player(id)
+		p.Dir, p.Queued = -1, -1
+		t.syncPause()
+	}
+	l.announce(t)
+}
+
 func (l *Lobby) leave(id int) {
 	delete(l.absent, id)
 	t := l.playing[id]
@@ -133,26 +169,37 @@ func (l *Lobby) leave(id int) {
 	}
 	delete(l.playing, id)
 	t.Seats = slices.DeleteFunc(t.Seats, func(s *seat) bool { return s.ID == id })
-	if c := l.clients[id]; c != nil {
-		c.Send(map[string]any{"type": "room", "room": nil})
-	}
 	if len(t.Seats) == 0 || t.Seats[0].Bot {
 		delete(l.tables, t.Code)
+		if t.active() {
+			if err := saves.Delete(l.db, "bman", t.Code); err != nil {
+				log.Print("删除爆弹喵队存档失败 ", err)
+			}
+		}
 	} else {
-		if g := t.game; g != nil {
+		if g := t.game; t.active() {
 			p := g.player(id)
 			p.Gone, p.HP = true, 0
 			p.stand(p.at(g.Now))
 			g.advanceDraft()
+			t.syncPause()
 		}
 		t.Seats[0].Ready = true
 		l.announce(t)
+		if t.active() {
+			l.autosave(t)
+		}
+	}
+	if c := l.clients[id]; c != nil {
+		c.Send(map[string]any{"type": "room", "room": nil})
+		l.matches(c)
 	}
 	l.listings(nil)
 }
 func (l *Lobby) begin(t *table, floor int) {
 	t.game = newGame(t.Mode, t.Seats, rand.Uint32(), floor, t.Solo)
 	l.announce(t)
+	l.autosave(t)
 	l.broadcast(t, map[string]any{"type": "game", "state": t.game})
 	l.listings(nil)
 }
@@ -179,6 +226,15 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 		return
 	case "list":
 		l.listings(c)
+		return
+	case "rejoin":
+		saved := l.tables[r.Code]
+		if t != nil || saved == nil || !saved.active() || saved.seat(id) == nil {
+			fail("无法返回这场对局")
+			l.matches(c)
+			return
+		}
+		l.rejoin(saved, c)
 		return
 	case "create", "solo", "join":
 		if t != nil {
@@ -259,17 +315,42 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 	if g := t.game; g != nil {
 		p := g.player(id)
 		switch r.Op {
+		case "save":
+			if !t.active() {
+				return
+			}
+			if err := l.checkpoint(t); err != nil {
+				log.Print("保存爆弹喵队对局失败 ", err)
+				fail("暂时无法保存，请稍后重试")
+				return
+			}
+			delete(l.playing, id)
+			l.offline(t, id)
+			c.Send(map[string]string{"type": "saved"})
+			l.matches(c)
+			l.listings(nil)
+		case "continue":
+			if !t.Solo && t.Paused {
+				t.Paused = false
+				l.announce(t)
+			}
 		case "input":
 			if !t.Paused && r.Dir >= -1 && r.Dir < 4 {
 				g.input(p, r.Dir, r.Action)
 			}
 		case "choose":
-			g.choose(p, r.Index)
+			if !t.Paused && g.Phase == "draft" {
+				g.choose(p, r.Index)
+				l.autosave(t)
+			}
 		case "pause":
-			if t.Solo && g.Phase != "over" {
+			if t.Solo && (g.Phase == "play" || g.Phase == "count") {
 				t.Paused = !t.Paused
 				p.Dir, p.Queued = -1, -1
 				l.announce(t)
+				if t.Paused {
+					l.autosave(t)
+				}
 			}
 		case "back":
 			if g.Phase == "over" && host && !t.Solo {
@@ -342,35 +423,6 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 	}
 }
 
-func (l *Lobby) save(g *game) {
-	if slices.ContainsFunc(g.Players, func(p *player) bool { return p.Bot }) {
-		return
-	}
-	for _, p := range g.Players {
-		if p.Gone {
-			continue
-		}
-		var change Stats
-		if g.Mode == "story" {
-			change.Cleared, change.Best = g.Cleared, p.Score
-		}
-		if g.Mode == "endless" {
-			change.Endless = g.Cleared
-		}
-		if g.Phase == "over" {
-			change.Games = 1
-			change.Wins = bonus(g.Mode == "pvp" && g.Winner == p.ID)
-		}
-		stats, err := l.saveStats(p.ID, change)
-		if err != nil {
-			log.Print("保存爆弹喵队战绩失败 ", err)
-			continue
-		}
-		if c := l.clients[p.ID]; c != nil {
-			c.Send(map[string]any{"type": "stats", "stats": stats})
-		}
-	}
-}
 func (l *Lobby) Tick(now time.Time) {
 	for id, deadline := range l.absent {
 		if now.After(deadline) {
@@ -388,7 +440,29 @@ func (l *Lobby) Tick(now time.Time) {
 		}
 		g.step()
 		if before != g.Phase && (g.Phase == "draft" || g.Phase == "over") {
-			l.save(g)
+			if err := l.saveResults(t); err != nil {
+				log.Print("保存爆弹喵队战绩失败 ", err)
+			}
+			if g.Phase == "over" {
+				// 已保存离开的队员可能在玩其他局，结算后释放他们在本房间的席位。
+				t.Seats = slices.DeleteFunc(t.Seats, func(s *seat) bool {
+					if s.Bot || s.Online {
+						return false
+					}
+					if l.playing[s.ID] == t {
+						delete(l.playing, s.ID)
+					}
+					if c := l.clients[s.ID]; c != nil {
+						l.matches(c)
+					}
+					return true
+				})
+				l.announce(t)
+				l.listings(nil)
+			}
+		}
+		if t.active() && (g.Now%ticks == 0 || before != g.Phase) {
+			l.autosave(t)
 		}
 		stride := 2
 		if g.Phase == "draft" {

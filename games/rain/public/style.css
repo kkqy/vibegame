@@ -157,7 +157,7 @@ body.still * { animation:none!important; transition:none!important }
 .stack p { margin-bottom:.6em }
 .stack .btn { padding:.86em }
 .pause-sheet .stack { grid-template-columns:repeat(2,minmax(0,1fr)) }
-.pause-sheet .stack>:first-child,.pause-sheet:not(.online) .primary { grid-column:1/-1 }
+.pause-sheet .stack>:first-child,.pause-sheet:not(.online) .primary,.pause-sheet .danger { grid-column:1/-1 }
 .voyage { overflow-wrap:anywhere; line-height:1.65 }
 .voyage>div { color:var(--mint) }
 .pause-sheet .stack .btn { padding:.84em .3em }

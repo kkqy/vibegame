@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { boards, maps, type Point } from '../shared/world.ts'
@@ -912,9 +912,11 @@ export default function Board({
   const onPick = useRef(tile)
   onPick.current = tile
   const engine = useRef<ReturnType<typeof scene> | null>(null)
-  useEffect(() => {
-    engine.current = scene(host.current!, game, me, fast, (i, house) => onPick.current(i, house))
-    return () => engine.current?.dispose()
+  // 保存离开或进入暂停页时，在棋盘移出页面前停止尺寸监听和动画。
+  useLayoutEffect(() => {
+    const board = scene(host.current!, game, me, fast, (i, house) => onPick.current(i, house))
+    engine.current = board
+    return () => board.dispose()
   }, [])
   useEffect(
     () => engine.current?.update(game, speed, follow, speaker, frameArea, marked, spot),

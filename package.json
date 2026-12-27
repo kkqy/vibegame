@@ -16,6 +16,8 @@
     "test:web": "node scripts/run.mjs test:web",
     "test:browser": "node tests/browser.mjs",
     "test:template": "node tests/template.mjs",
+    "db:up": "docker compose -f compose.dev.yaml up -d --wait",
+    "db:down": "docker compose -f compose.dev.yaml down",
     "dev": "node scripts/run.mjs dev",
     "new:game": "node scripts/new-game.mjs",
     "start": "go run ./cmd/vibegame"

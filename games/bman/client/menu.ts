@@ -11,7 +11,7 @@ export function tile(action: string, image: string, label: string, show = false,
 export function controls() {
   return `<div class="group">${tile('sound', prefs.mute ? 'mute' : 'sound', prefs.mute ? '打开声音' : '关闭声音')}${tile('settings', 'gear', '设置')}${document.fullscreenEnabled ? tile('full', document.fullscreenElement ? 'leaveFull' : 'fullscreen', document.fullscreenElement ? '退出全屏' : '全屏') : ''}</div>`
 }
-export function home(profile: Profile, cat: number) {
+export function home(profile: Profile, cat: number, saved: boolean) {
   const modes = [['story', 'sword', '闯关冒险'], ['endless', 'infinity', '无尽模式'], ['lobby', 'group', '联机大厅']]
   return `<div class="topbar">
       <div class="group">${tile('portal', 'arrow', '返回游戏大厅', false, 'portal')}${tile('account', 'cat-' + cat, escape(profile.name), true, 'account')}</div>
@@ -28,7 +28,7 @@ export function home(profile: Profile, cat: number) {
     </div>
     <div class="footbar">
       ${tile('guide', 'book', '冒险手册', true)}
-      <div class="key-tips"><kbd>↑</kbd><kbd>↓</kbd> 选择<kbd class="space">Enter</kbd> 确认</div>
+      ${saved ? tile('matches', 'paw', '继续游戏', true, 'saved') : '<div class="key-tips"><kbd>↑</kbd><kbd>↓</kbd> 选择<kbd class="space">Enter</kbd> 确认</div>'}
       ${tile('rank', 'cup', '排行榜', true)}
     </div>`
 }

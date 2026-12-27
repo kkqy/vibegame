@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 const cat = (p, name) => p.locator('[data-do="' + name + '"]').first().click()
 
-export async function play({ a, b, home, enter, join }) {
+export async function play({ a, b, home, enter, join, restart, otherDevice }) {
   const player = JSON.parse(await a.locator('#player').textContent())
   assert.deepEqual(player.profile, { cleared: 0, endless: 0, wins: 0, games: 0, best: 0 })
   const ranking = await a.request.get('/api/bman/ranking?mode=story')
@@ -22,9 +22,20 @@ export async function play({ a, b, home, enter, join }) {
   await ride.filter({ hasText: '疾风摩托' }).waitFor()
   await cat(a, 'resume')
   await cat(a, 'pause')
-  await cat(a, 'quit')
-  await cat(a, 'leave')
+  await cat(a, 'save')
+  await a.locator('[data-do=matches]').waitFor()
   await home(a)
+  await restart()
+  const device = await otherDevice()
+  const saved = JSON.parse(await device.locator('#player').textContent()).matches
+  assert.equal(saved.length, 1)
+  await cat(device, 'matches')
+  await cat(device, 'rejoin:' + saved[0])
+  await device.locator('.ride-info strong').filter({ hasText: '疾风摩托' }).waitFor()
+  await cat(device, 'quit')
+  await cat(device, 'leave')
+  await device.locator('[data-do=story]').waitFor()
+  await device.context().close()
 
   await enter()
   await cat(a, 'lobby')
@@ -39,6 +50,23 @@ export async function play({ a, b, home, enter, join }) {
   await cat(a, 'start')
   await a.locator('#board').waitFor()
   await b.locator('#board').waitFor()
+  for (const p of [a, b]) {
+    await cat(p, 'pause')
+    await cat(p, 'save')
+    await p.locator('[data-do=matches]').waitFor()
+    await home(p)
+  }
+  await restart()
+  await enter()
+  await b.goto('/bman/')
+  for (const p of [a, b]) {
+    assert.deepEqual(JSON.parse(await p.locator('#player').textContent()).matches, [number])
+    await cat(p, 'matches')
+    await cat(p, 'rejoin:' + number)
+    await p.locator('#board').waitFor()
+    if (p === a) await p.locator('#dialog').getByText('等待队友归队').waitFor()
+  }
+  await a.locator('#veil').waitFor({ state: 'hidden' })
   const [socket] = await Promise.all([b.waitForEvent('websocket'), b.reload()])
   await b.locator('#board').waitFor()
   const portrait = b.viewportSize()
@@ -54,6 +82,7 @@ export async function play({ a, b, home, enter, join }) {
     return JSON.parse(frame.payload).state
   }
   const initial = await snapshot(g => g.phase === 'play')
+  assert.deepEqual(initial.players.map(p => p.name), ['蓝莓船长', '甜橙水手'])
   assert.ok(initial.players.every(v => v.vehicle === ''))
   assert.deepEqual(new Set(initial.vehicles.map(item => item.kind)), new Set(['bike', 'skiff', 'drill']))
   await b.locator('[data-pad=bomb]').tap()
@@ -74,5 +103,5 @@ export async function play({ a, b, home, enter, join }) {
     await cat(p, 'home')
     await home(p)
   }
-  console.log('通过爆弹喵队载具拾取与重连、密码房、双人对战和触屏连锁放弹')
+  console.log('通过爆弹喵队载具跨设备恢复、密码房重启续玩、双人对战和触屏连锁放弹')
 }

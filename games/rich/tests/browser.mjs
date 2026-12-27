@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 
-export async function play({ a, b, click, switchAccount, join }) {
+export async function play({ a, b, click, switchAccount, join, restart, otherDevice }) {
   const player = JSON.parse(await a.locator('#player').textContent())
   assert.deepEqual(player.profile, { games: 0, wins: 0 })
   const history = await a.request.get('/api/rich/history')
@@ -118,5 +118,46 @@ export async function play({ a, b, click, switchAccount, join }) {
   await b.locator('.forkChoice .preferred').filter({ hasText: '参道' }).tap()
   await b.locator('.purchase').getByText(/总资产 \+/).waitFor()
   assert.match(await b.locator('.purchase').innerText(), /花见巷.*租金 220/s)
-  console.log('通过萌岛大亨邀请、文字、双向语音、闭麦、交易同步、买地、刷新续局和触屏选路')
+  // 房主暂停时，另一端正等着购地。暂停后先后退出，不能让电脑替人做决定。
+  await click(a, '离开对局')
+  await click(a, '保存并离开')
+  await b.getByText('对局已暂停').waitFor()
+  await click(b, '保存并离开')
+  for (const p of [a, b]) {
+    await p.locator('.roomLine').getByText('返回对局').waitFor()
+    await p.goto('/')
+  }
+  await restart()
+
+  const c = await otherDevice()
+  assert.deepEqual(JSON.parse(await c.locator('#player').textContent()).matches, [invite.slice(-6)])
+  await click(c, '单人游戏')
+  await click(c, '继续游戏')
+  await c.locator('.purchase').getByText(/贝壳桥/).waitFor()
+  await click(c, '离开对局')
+  await click(c, '确认离开')
+  await b.goto('/rich/')
+  for (const p of [c, b]) {
+    await click(p, '联机游戏')
+    await p.locator('.roomLine').filter({ hasText: '蓝莓船长、甜橙水手' }).click()
+    await p.getByText('对局已暂停').waitFor()
+  }
+  await c.getByText(/大家都已到席/).waitFor()
+  await click(c, '继续游戏')
+  await b.locator('.purchase').getByText(/花见巷/).waitFor()
+  assert.match(await b.locator('.purchase').innerText(), /租金 220/)
+  await c.locator('.board canvas').waitFor()
+  assert.equal(await c.locator('.purchase').count(), 0)
+
+  // 放弃席位后不能再返回，最后一人放弃后删除这局存档。
+  for (const p of [c, b]) {
+    await click(p, '离开对局')
+    await click(p, '放弃席位')
+    await click(p, '确认放弃')
+    await p.locator('.lobbyPanel').waitFor()
+    await p.reload()
+    assert.deepEqual(JSON.parse(await p.locator('#player').textContent()).matches, [])
+  }
+  await c.context().close()
+  console.log('通过萌岛大亨邀请、语音、交易同步、买地、触屏选路、跨设备单人续玩、联机暂停与重启读档')
 }

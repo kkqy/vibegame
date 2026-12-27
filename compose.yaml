@@ -1,12 +1,32 @@
 services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: vibegame
+      POSTGRES_DB: vibegame
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-vibegame}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vibegame", "-d", "vibegame"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
   vibegame:
     build: .
     image: ${IMAGE:-vibegame:local}
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${HOST_PORT:-8080}:8080"
-    volumes:
-      - "${DATA_PATH:-./data}:/app/data"
     environment:
+      PGHOST: postgres
+      PGDATABASE: vibegame
+      PGUSER: vibegame
+      PGPASSWORD: "${POSTGRES_PASSWORD:-vibegame}"
+      PGSSLMODE: disable
       COOKIE_SECURE: "${COOKIE_SECURE:-false}"
       TURN_SECONDS: "${TURN_SECONDS:-45}"
       RECONNECT_SECONDS: "${RECONNECT_SECONDS:-90}"
@@ -14,3 +34,5 @@ services:
       SAVE_INTERVAL_SECONDS: "${SAVE_INTERVAL_SECONDS:-5}"
       MAX_ROOMS: "${MAX_ROOMS:-64}"
     restart: unless-stopped
+volumes:
+  pgdata:

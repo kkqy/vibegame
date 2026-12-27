@@ -3,7 +3,6 @@ package bman
 import (
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestForecastChainAndBarrel(t *testing.T) {
@@ -149,7 +148,7 @@ func TestStoryAndEndlessDivergeAfterFloor12(t *testing.T) {
 	}
 }
 
-func TestHumanHostAndPausedReconnectTimeout(t *testing.T) {
+func TestHumanHost(t *testing.T) {
 	l := New(nil)
 	a := &seat{member: member{ID: 1}, Online: true, Ready: true}
 	b := &seat{member: member{ID: 2, Cat: 1}, Online: true}
@@ -164,19 +163,5 @@ func TestHumanHostAndPausedReconnectTimeout(t *testing.T) {
 	l.leave(2)
 	if len(l.tables) != 0 {
 		t.Fatal("只剩陪练时房间应结束")
-	}
-
-	room = &table{listing: listing{Code: "567890", Mode: "story"}, Seats: []*seat{a}, Solo: true, Paused: true}
-	l.tables[room.Code], l.playing[1] = room, room
-	l.begin(room, 1)
-	now := time.Now()
-	l.absent[1] = now.Add(45 * time.Second)
-	l.Tick(now.Add(44 * time.Second))
-	if l.playing[1] != room || room.game.Now != 0 {
-		t.Fatal("重连期间单人战局应暂停")
-	}
-	l.Tick(now.Add(46 * time.Second))
-	if len(l.tables) != 0 || len(l.playing) != 0 {
-		t.Fatal("超时后未释放单人席位")
 	}
 }

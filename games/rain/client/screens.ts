@@ -1,7 +1,7 @@
 import { player } from '#platform/session'
 import { difficulties, dispatches, dispatchId, heroes, modes, regions, sidearms } from '../shared/catalog.ts'
 import type { Lobby } from '../shared/protocol.ts'
-import type { Voyage } from '../shared/state.ts'
+import type { Run, Voyage } from '../shared/state.ts'
 import { mix } from './audio.ts'
 import { signatures } from '../shared/foes.ts'
 import { guardNotes } from './beasts.ts'
@@ -79,7 +79,7 @@ export function daily(s:Setup) {
     <small>${date}　·　每天按世界时零点更换</small>
     <h3>${name}</h3><p>${desc}</p>
     <div class="letter-text">${modes[s.mode]}　·　${difficulties[s.difficulty].name}
-    <br>本机最佳　${record?s.mode==='story'?duration(record):record+' 段':'暂无记录'}</div>
+    <br>个人最佳　${record?s.mode==='story'?duration(record):record+' 段':'暂无记录'}</div>
     <p>今天的地图和规则对所有队伍相同。可以反复游玩，保留最好成绩。</p>
     ${button('takeDay:'+date,'使用特派种子','primary','check')}
     ${button('back','返回选人','','back')}</div>`,'small')
@@ -120,11 +120,17 @@ export function setup(s:Setup) {
   animatePreview(0)
 }
 
-export function online(code?:string) {
+export function chooseVoyage(voyages:Run[]) {
+  panel('继续航程','play',`<div class="stack">${voyages.map((s,i)=>
+    button('resume:'+i,`${s.players.length===1?'单人':'双人'} · ${regions[s.stage.region].name} · 第 ${s.depth} 段`,'',s.players.length===1?'single':'duo')
+  ).join('')}</div>`,'small')
+}
+
+export function online() {
   panel('联机合作','online',`<div class="stack">
-    <p>与最多 3 名同伴一起送信。分享房间码，随时加入航程。</p>
-    ${code?button('reconnect','重返房间 · '+escape(code),'primary','play'):''}
-    ${button('create','创建房间',code?'':'primary','port')}
+    <p>与最多 3 名同伴一起送信。全员离线后航程暂停，登录原账号就能继续。</p>
+    ${player.matches.map((code,i)=>button('reconnect:'+code,'重返房间 · '+escape(code),i?'':'primary','play')).join('')}
+    ${button('create','创建房间',player.matches.length?'':'primary','port')}
     ${button('join','加入房间','','online')}</div>`,'small')
 }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 const tide = (p, name) => p.locator('[data-action="' + name + '"]').first().click()
 
-export async function play({ a, b, home, switchAccount, join, restart }) {
+export async function play({ a, b, home, switchAccount, join, restart, otherDevice }) {
   const player = JSON.parse(await a.locator('#player').textContent())
   assert.equal(player.profile, undefined)
   await tide(a, 'duo')
@@ -31,6 +31,35 @@ export async function play({ a, b, home, switchAccount, join, restart }) {
   await a.keyboard.press('Escape')
   await tide(a, 'saveExit')
 
+  // 单人和同屏分别存档，换设备后也能读到图鉴。
+  await tide(a, 'single')
+  await tide(a, 'mode:endless')
+  await a.fill('#seed', '新帆')
+  await tide(a, 'launch')
+  await a.locator('.vitals').nth(1).waitFor({ state: 'detached' })
+  await a.locator('.vitals').waitFor()
+  await a.keyboard.press('Escape')
+  await tide(a, 'saveExit')
+  const fresh = await otherDevice()
+  await tide(fresh, 'archive')
+  await tide(fresh, 'archive:3')
+  await fresh.locator('.entry.region h3').filter({ hasText: region }).waitFor()
+  await fresh.keyboard.press('Escape')
+  await tide(fresh, 'resume')
+  await tide(fresh, 'resume:0')
+  await fresh.locator('.vitals').waitFor()
+  await fresh.keyboard.press('Escape')
+  await fresh.locator('.voyage').getByText(/种子 新帆/).waitFor()
+  await tide(fresh, 'saveExit')
+  await tide(fresh, 'resume')
+  await tide(fresh, 'resume:1')
+  await fresh.locator('.vitals').nth(1).waitFor()
+  await fresh.keyboard.press('Escape')
+  assert.equal((await fresh.locator('.voyage h3').innerText()).split(' · ')[0], region)
+  await tide(fresh, 'saveExit')
+  await fresh.context().close()
+
+  await a.reload()
   await tide(a, 'online')
   await tide(a, 'create')
   // 此航线首段的委托是开箱，便于核对地图打开时队友推进的进度。
@@ -75,8 +104,39 @@ export async function play({ a, b, home, switchAccount, join, restart }) {
     await tide(p, 'pause')
     await p.locator('.voyage').getByText('房间码 ' + code, { exact: false }).waitFor()
     await p.locator('[data-action="copy"]').waitFor()
+    await tide(p, 'saveExit')
+    await p.locator('.home').waitFor()
+    await p.reload()
+    await tide(p, 'online')
+    await p.locator('[data-action="reconnect:' + code + '"]').waitFor()
+    await p.keyboard.press('Escape')
+  }
+  await home(a)
+  await restart()
+  // 全员离线后重启，房主换设备，双方都从账号的联机列表恢复。
+  const captain = await otherDevice()
+  await b.reload()
+  for (const p of [captain, b]) {
+    await tide(p, 'online')
+    await tide(p, 'reconnect:' + code)
+    await p.locator('.vitals').getByText(p === b ? /甜橙水手/ : /蓝莓船长/).waitFor()
+  }
+  await captain.locator('.allies').getByText(/2P .* HP/).waitFor()
+  await captain.keyboard.press('Tab')
+  await captain.locator('.map-notes').getByText(/拆箱达人.*1 \/ 3/).waitFor()
+  await captain.locator('.pack .entry').first().waitFor()
+  await captain.keyboard.press('Tab')
+  for (const p of [b, captain]) {
+    await tide(p, 'pause')
+    await tide(p, 'abandon')
     await tide(p, 'leave')
+    await p.locator('.home').waitFor()
+    await p.reload()
+    await tide(p, 'online')
+    assert.equal(await p.locator('[data-action^="reconnect:"]').count(), 0)
+    await p.keyboard.press('Escape')
     await home(p)
   }
-  console.log('通过余潮信使邀请登录、准备、队友标记、触屏开箱和服务器重启恢复')
+  await captain.context().close()
+  console.log('通过余潮信使单人、同屏和图鉴跨设备存档、联机协作、重启重连、保存离开与放弃席位')
 }

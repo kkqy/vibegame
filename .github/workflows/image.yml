@@ -16,6 +16,20 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: vibegame
+          POSTGRES_PASSWORD: ci-tests
+          POSTGRES_DB: vibegame
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U vibegame -d vibegame"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://vibegame:ci-tests@127.0.0.1:55432/vibegame?sslmode=disable
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -39,16 +53,17 @@ jobs:
       - name: 构建镜像并用 Compose 验证容器重建
         env:
           HOST_PORT: 127.0.0.1:18080
-          DATA_PATH: ./.tmp/compose-data
         run: |
           docker compose config -q
-          trap 'docker compose down' EXIT
+          docker compose -f compose.dev.yaml config -q
+          trap 'docker compose down -v' EXIT
           docker compose up -d --build --wait --wait-timeout 90
           url=http://127.0.0.1:18080
           curl -fsS "$url/health"
           curl -fsS -c .tmp/cookie -H 'Content-Type: application/json' \
             -d '{"name":"测试玩家","password":"compose-test"}' "$url/api/register"
-          test -s "$DATA_PATH/vibegame.db"
+          docker compose exec -T postgres psql -U vibegame -d vibegame -X -tAc \
+            "SELECT count(*) FROM users WHERE name='测试玩家'" | grep -qx 1
           docker compose up -d --force-recreate --no-build --pull never --wait --wait-timeout 90
           curl -fsS -b .tmp/cookie "$url/" | grep -q '测试玩家'
           for manifest in games/*/game.json; do

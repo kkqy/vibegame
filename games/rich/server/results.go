@@ -1,22 +1,14 @@
 package rich
 
-import "database/sql"
+import (
+	"encoding/json"
 
-func createTables(db *sql.DB) error {
-	_, err := db.Exec(`
-		CREATE TABLE IF NOT EXISTS rich_results (
-			id INTEGER PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), hero INTEGER NOT NULL,
-			map INTEGER NOT NULL, rounds INTEGER NOT NULL, place INTEGER NOT NULL, total INTEGER NOT NULL,
-			wealth INTEGER NOT NULL, ended INTEGER NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS rich_recent ON rich_results(uid,id DESC);
-	`)
-	return err
-}
+	"github.com/kkqy/vibegame/internal/saves"
+)
 
 func (l *Lobby) record(uid int) (Record, error) {
 	var r Record
-	err := l.db.QueryRow("SELECT count(*),count(*) FILTER (WHERE place=1) FROM rich_results WHERE uid=?", uid).Scan(&r.Games, &r.Wins)
+	err := l.db.QueryRow("SELECT count(*),count(*) FILTER (WHERE result->>'place'='1') FROM game_records WHERE game_id='rich' AND uid=$1", uid).Scan(&r.Games, &r.Wins)
 	return r, err
 }
 
@@ -36,16 +28,18 @@ type Result struct {
 	Ended  int64 `json:"ended"`
 }
 
-func (l *Lobby) saveResults(results []Result) error {
+func (l *Lobby) saveResults(code string, results []Result) error {
 	tx, err := l.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if err := saves.Delete(tx, "rich", code); err != nil {
+		return err
+	}
 	for _, r := range results {
-		_, err = tx.Exec("INSERT INTO rich_results(uid,hero,map,rounds,place,total,wealth,ended) VALUES(?,?,?,?,?,?,?,?)",
-			r.UID, r.Hero, r.Map, r.Rounds, r.Place, r.Total, r.Wealth, r.Ended)
-		if err != nil {
+		// 客户端的日期使用毫秒。
+		if err := saves.Record(tx, "rich", r.UID, r.Ended/1000, r); err != nil {
 			return err
 		}
 	}
@@ -53,15 +47,19 @@ func (l *Lobby) saveResults(results []Result) error {
 }
 
 func (l *Lobby) history(uid int) ([]Result, error) {
-	rows, err := l.db.Query("SELECT hero,map,rounds,place,total,wealth,ended FROM rich_results WHERE uid=? ORDER BY id DESC LIMIT 10", uid)
+	rows, err := l.db.Query("SELECT result FROM game_records WHERE game_id='rich' AND uid=$1 ORDER BY id DESC LIMIT 10", uid)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []Result{}
 	for rows.Next() {
+		var data []byte
+		if err = rows.Scan(&data); err != nil {
+			return nil, err
+		}
 		var r Result
-		if err = rows.Scan(&r.Hero, &r.Map, &r.Rounds, &r.Place, &r.Total, &r.Wealth, &r.Ended); err != nil {
+		if err = json.Unmarshal(data, &r); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

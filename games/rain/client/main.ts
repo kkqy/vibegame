@@ -10,12 +10,12 @@ import { drawHud,drawOffer } from './hud.ts'
 import { clearInput,padCommand,press,readInput,release,showTouch,touchControls } from './input.ts'
 import { archive,drawMap,intro,inventory,pause,result } from './logbook.ts'
 import { Connection,ticket } from './network.ts'
-import { book, defaults,logRun,save,saved,saveSettings,settings } from './profile.ts'
+import { book, defaults,logRun,save,saved,saveSettings,settings,voyages } from './profile.ts'
 import { drawRun } from './render.ts'
-import { animatePreview,button,controls,daily,heroSheet,lobby,online,panel,preferences,setup,type Setup } from './screens.ts'
+import { animatePreview,button,chooseVoyage,controls,daily,heroSheet,lobby,online,panel,preferences,setup,type Setup } from './screens.ts'
 import { field,home,hud,layer,quick,scene,toast,toolbar,windFrame } from './ui.ts'
 
-type Page = 'home'|'setup'|'online'|'connecting'|'lobby'|'play'|'settings'|'help'|'keys'|'archive'|'pause'|'inventory'|'end'|'replace'|'heroSheet'|'daily'|'armory'|'prologue'
+type Page = 'home'|'setup'|'online'|'connecting'|'lobby'|'play'|'settings'|'help'|'keys'|'archive'|'pause'|'inventory'|'end'|'replace'|'heroSheet'|'daily'|'armory'|'prologue'|'voyages'|'abandon'
 let page:Page='home'
 const stack:Page[]=[]
 let options:Setup={kind:'single',guardian:0,mode:'story',difficulty:1,seed:'',crew:[0,1],alts:[false,false],slot:0,code:''}
@@ -27,7 +27,8 @@ let lastTime=performance.now(),pending=0,impulse=0
 let offered=false,finished=false
 let lastSave=0,lastHud=0
 const room=new Connection((type,message)=>{
-  if(type==='exit') {
+  if(type==='left') exit()
+  else if(type==='exit') {
     onlineGame=false
     run=null
     open('online',true)
@@ -65,7 +66,8 @@ function view() {
   rebinding=null
   if(!playing) track('home')
   switch(page) {
-    case 'home':home(saved());break
+    case 'home':home(voyages());break
+    case 'voyages':chooseVoyage(voyages());break
     case 'setup':setup(options);break
     case 'daily':daily(options);break
     case 'heroSheet':heroSheet(options.crew[options.slot],options.alts[options.slot]);break
@@ -74,7 +76,7 @@ function view() {
       armory(self?.hero??options.crew[options.slot],self?!!self.alt:options.alts[options.slot],!!self && room.id!==room.lobby?.host)
       break
     }
-    case 'online':online(ticket()?.code);break
+    case 'online':online();break
     case 'lobby':lobby(room.lobby!,room.id);break
     case 'connecting':panel(room.status,'online','<div class="stack"><p>正在寻找你的队伍…</p>'+button('cancel','取消')+'</div>','small','cancel');break
     case 'settings':preferences();break
@@ -85,7 +87,8 @@ function view() {
     case 'inventory':inventory(run!,onlineGame?room.id:undefined);break
     case 'play':layer.innerHTML='';offered=false;break
     case 'end':result(run!,onlineGame,room.id===room.lobby?.host,onlineGame?room.id:0);break
-    case 'replace':panel('开始新航程','mail','<div class="stack"><p>新航程会覆盖这台设备上未完成的本地航程。</p>'+button('replace','开始新航程','primary','play')+button('back','返回')+'</div>','small');break
+    case 'abandon':panel('放弃席位','online','<div class="stack"><p>放弃后无法恢复原来的信使和进度。想下次继续，请选“保存并离开”。</p>'+button('saveExit','保存并离开','primary','back')+button('leave','确认放弃席位','danger')+'</div>','small');break
+    case 'replace':panel('开始新航程','mail','<div class="stack"><p>新航程会覆盖此账号未完成的'+(options.kind==='single'?'单人':'双人')+'航程。</p>'+button('replace','开始新航程','primary','play')+button('back','返回')+'</div>','small');break
   }
 }
 
@@ -105,14 +108,14 @@ function back() {
   if(page==='play') {open('pause');return}
   if(page==='end' && run?.drill) {act('drillBack');return}
   if(page==='end'||page==='lobby') {exit();return}
-  if(page==='connecting') {room.close(false);open('online',true);return}
+  if(page==='connecting') {room.close();open('online',true);return}
   page=stack.pop()??'home'
   clearInput()
   view()
 }
 
-function exit() {
-  if (onlineGame || room.lobby) room.close(true)
+function exit(leave=true) {
+  if (room.lobby) return room.send({type:leave?'leave':'saveExit'})
   run=null
   finished=false
   onlineGame=false
@@ -128,11 +131,12 @@ function begin(local?:Run) {
   finished=onlineGame=offered=false
   lastSave=run.t
   save(run)
+  logRun(run)
   open('play',true)
 }
 
 function startLocal() {
-  if(options.mode==='story' && !settings.seenIntro) {
+  if(options.mode==='story' && !book.seenIntro) {
     part=0
     open('prologue')
   } else begin()
@@ -164,19 +168,22 @@ function act(command:string) {
   switch(action) {
     case 'back':back();return
     case 'home':case 'resultBack':case 'leave':exit();return
-    case 'cancel':room.close(false);open('online',true);return
+    case 'cancel':room.close();open('online',true);return
     case 'continue':open('play',true);return
     case 'resume':{
-      const s=saved()!
+      const slots=voyages()
+      if(slots.length>1 && !val) {open('voyages');return}
+      const s=slots[n||0]
       options={...options,kind:s.players.length===1?'single':'duo',crew:[s.players[0].hero,s.players[1]?.hero??1],
         alts:[!!s.players[0].alt,!!s.players[1]?.alt],mode:s.mode,difficulty:s.difficulty,seed:s.seed}
       begin(s)
       return
     }
+    case 'abandon':open('abandon');return
     case 'saveExit':
-      save(run!)
+      if(!onlineGame) save(run!)
       logRun(run!)
-      exit()
+      exit(false)
       return
     case 'retry':begin();return
     case 'takeDay':options.seed='特派·'+val;back();return
@@ -216,22 +223,17 @@ function act(command:string) {
     case 'launch':
       if(options.kind==='drill') begin()
       else if(options.kind==='create'||options.kind==='join') beginNetwork()
-      else if(saved()) open('replace')
+      else if(saved(options.kind)) open('replace')
       else startLocal()
       return
     case 'replace':startLocal();return
     case 'prologue':part=0;open('prologue');return
     case 'turn':part=n;view();return
     case 'depart':
-      settings.seenIntro=true
-      saveSettings()
+      book.seenIntro=true
       begin()
       return
-    case 'reconnect':{
-      const t=ticket()
-      if(t) room.open({type:'resume',...t})
-      return
-    }
+    case 'reconnect':room.open({type:'resume',code:val});return
     case 'mute':
       mix.muted=!mix.muted
       saveSettings()
@@ -435,7 +437,7 @@ function playFrame(s:Run,elapsed:number,now:number) {
   }
   if(!finished && (s.phase==='won'||s.phase==='lost')) {
     finished=true
-    if(!onlineGame && !s.drill) save(null)
+    if(!onlineGame) save(s)
     logRun(s,true,onlineGame?room.lobby!.code+'-'+room.lobby!.round:undefined)
     open('end',true)
   }
@@ -479,7 +481,7 @@ function frame(now:number) {
 touchControls()
 saveSettings()
 const joinCode=new URLSearchParams(location.search).get('room')
-const lastTicket=ticket(true)
+const lastTicket=ticket()
 if(lastTicket && (!joinCode || joinCode.toUpperCase()===lastTicket.code)) room.open({type:'resume',...lastTicket})
 else if(joinCode) {
   options.kind='join'

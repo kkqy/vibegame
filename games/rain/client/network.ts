@@ -1,15 +1,15 @@
-import { returnToLobby, socketURL, saveKey, canReconnect } from '#platform/session'
+import { player, returnToLobby, socketURL, saveKey, canReconnect } from '#platform/session'
 import type { ClientPacket, Lobby, ServerPacket } from '../shared/protocol.ts'
 import type { Run } from '../shared/state.ts'
 import { smoothFrame } from './smoothing.ts'
 import { restoreFrame } from '../shared/protocol.ts'
 
 const key=saveKey('seat')
-type Ticket={code:string}
 type Hello=Extract<ClientPacket,{type:'create'|'join'|'resume'}>
 
-export function ticket(tabOnly=false):Ticket|null {
-  return JSON.parse(sessionStorage.getItem(key) || (!tabOnly && localStorage.getItem(key)) || 'null')
+export function ticket() {
+  const code=sessionStorage.getItem(key)
+  return code?{code}:null
 }
 
 export class Connection {
@@ -26,7 +26,7 @@ export class Connection {
   mask=-1
   attempt=0
   lastSeen=0
-  change: (type:'state'|'lobby'|'status'|'error'|'exit',message?:string)=>void
+  change: (type:'state'|'lobby'|'status'|'error'|'exit'|'left',message?:string)=>void
   constructor(change:Connection['change']) {
     this.change=change
   }
@@ -43,21 +43,20 @@ export class Connection {
       clearInterval(this.heartbeat)
       if (code===4003) return returnToLobby()
       if (code===4001) {
-        sessionStorage.removeItem(key)
-        this.close(false)
+        this.close()
         this.change('exit','本席位已在另一个窗口恢复')
         return
       }
       if (!await canReconnect() || this.socket!==ws) return
       this.socket=undefined
-      const previous=ticket(true)
+      const previous=ticket()
       if (hello.type==='resume' || (previous && this.id>=0)) {
         this.status='连接中断，正在重连'
         this.change('status')
         this.timeout=window.setTimeout(()=>this.open(hello.type==='resume'?hello:{type:'resume',...previous!}),
           Math.min(6000,600*2**this.attempt++))
       } else {
-        this.close(false)
+        this.close()
         this.change('exit','无法连接房间服务')
       }
     }
@@ -81,11 +80,15 @@ export class Connection {
           this.attempt=0
           this.mask=-1
           if (new URLSearchParams(location.search).has('room')) history.replaceState(null,'',location.pathname)
-          const value=JSON.stringify({code:packet.code})
-          sessionStorage.setItem(key,value)
-          localStorage.setItem(key,value)
+          sessionStorage.setItem(key,packet.code)
+          player.matches=[packet.code,...player.matches.filter(code=>code!==packet.code)]
           break
         }
+        case 'left':
+          if(!packet.saved) player.matches=player.matches.filter(code=>code!==packet.code)
+          this.close()
+          this.change('left')
+          break
         case 'lobby':
           this.lobby=packet.lobby
           if (!packet.lobby.underway) this.run=undefined
@@ -100,7 +103,7 @@ export class Connection {
         }
         case 'error':
           if (packet.fatal) {
-            this.close(hello.type==='resume')
+            this.close()
             this.change('exit',packet.message)
           } else this.change('error',packet.message)
           break
@@ -121,14 +124,10 @@ export class Connection {
       this.mask=mask
     }
   }
-  close(forget:boolean) {
+  close() {
     clearInterval(this.heartbeat)
     clearTimeout(this.timeout)
-    if (forget) {
-      if (this.id>=0) this.send({type:'leave'})
-      if (!ticket(true) || localStorage.getItem(key)===sessionStorage.getItem(key)) localStorage.removeItem(key)
-      sessionStorage.removeItem(key)
-    }
+    sessionStorage.removeItem(key)
     const old=this.socket
     this.socket=undefined
     old?.close()

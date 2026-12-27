@@ -10,12 +10,12 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"sync"
 
 	"github.com/kkqy/vibegame/internal/account"
 	"github.com/kkqy/vibegame/internal/realtime"
+	"github.com/kkqy/vibegame/internal/saves"
 )
 
 func PositiveEnv(key string, fallback int) int {
@@ -73,22 +73,21 @@ func (a *application) mount(files fs.FS, modules map[string]Open, services Servi
 }
 
 func Serve(ctx context.Context, modules map[string]Open) error {
-	dir := cmp.Or(os.Getenv("DATA_DIR"), "data")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return err
-	}
-	users, err := account.Open(filepath.Join(dir, "vibegame.db"))
+	users, err := account.Open(os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return err
 	}
 	defer users.Close()
+	if err := saves.Init(users.DB()); err != nil {
+		return err
+	}
 	files := os.DirFS(cmp.Or(os.Getenv("DIST_DIR"), "dist"))
 	app := application{
 		users:      users,
 		secure:     os.Getenv("COOKIE_SECURE") == "true",
 		cookieName: cmp.Or(os.Getenv("COOKIE_NAME"), "vibe"),
 	}
-	if err := app.mount(files, modules, Services{DB: users.DB(), DataDir: dir}); err != nil {
+	if err := app.mount(files, modules, Services{DB: users.DB()}); err != nil {
 		return err
 	}
 	handler, err := app.routes(files)

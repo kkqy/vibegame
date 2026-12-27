@@ -1,7 +1,7 @@
-import { saveKey } from '#platform/session'
+import { readSave, saveKey, writeSave } from '#platform/session'
 import { mix } from './audio.ts'
 import { ending, type Run } from '../shared/state.ts'
-import { restoreFrame, snapshot } from '../shared/protocol.ts'
+import { restoreFrame, snapshot, type Frame } from '../shared/protocol.ts'
 import type { Relic } from '../shared/relics.ts'
 
 export const keyLabels = ['向左','向右','跳跃','下落','普攻','战技','绝技','冲刺','交互','标记']
@@ -16,18 +16,18 @@ export function keyName(code:string) {
 export const settings = {
   reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,
   shake:true,numbers:true,auto:false,touch:matchMedia('(pointer: coarse)').matches,
-  hints:true,seenIntro:false,volume:mix,keys:structuredClone(defaults)
+  hints:true,volume:mix,keys:structuredClone(defaults)
 }
 type Stats = {
-  races:number, trials: Record<string,number>, mastery: number[], relics: Relic[], areas: number[], diary: number[], replies:number[], foes: number[], combos: string[],
+  seenIntro:boolean, races:number, trials: Record<string,number>, mastery: number[], relics: Relic[], areas: number[], diary: number[], replies:number[], foes: number[], combos: string[],
   victories: number, otherEnding:boolean, regularEnding:boolean, chartEnding:boolean, best:number, heroes:number[],
   runs: number, sails: number, kills:number, bosses:number, rescues:number, chests:number, secrets:number, fastest:number, lastRound?:string, dispatch:Record<string,number>, stamps:number[]
 }
 export const book: Stats = {
-  races:0,trials:{},mastery:[0],relics:[],areas:[],diary:[],replies:[],foes:[],combos:[],victories:0,otherEnding:false,regularEnding:false,chartEnding:false,best:0,heroes:[],
+  seenIntro:false,races:0,trials:{},mastery:[0],relics:[],areas:[],diary:[],replies:[],foes:[],combos:[],victories:0,otherEnding:false,regularEnding:false,chartEnding:false,best:0,heroes:[],
   runs:0,sails:0,kills:0,bosses:0,rescues:0,chests:0,secrets:0,fastest:0,dispatch:{},stamps:[]
 }
-Object.assign(book,JSON.parse(localStorage.getItem(saveKey('log'))||'{}'))
+Object.assign(book,readSave<Stats>('log'))
 Object.assign(settings,JSON.parse(localStorage.getItem(saveKey('settings'))||'{}'))
 Object.assign(mix,settings.volume)
 settings.volume=mix
@@ -37,14 +37,19 @@ export function saveSettings() {
   localStorage.setItem(saveKey('settings'),JSON.stringify(settings))
 }
 
-export function save(run:Run|null) {
-  if(run?.drill) return
-  if (run) localStorage.setItem(saveKey('voyage'),JSON.stringify(snapshot(run)))
-  else localStorage.removeItem(saveKey('voyage'))
+export function save(run:Run) {
+  if(run.drill) return
+  const slot=run.players.length===1?'single':'duo'
+  writeSave(slot,run.phase==='won'||run.phase==='lost'?null:snapshot(run))
 }
-export function saved(): Run|null {
-  const raw=localStorage.getItem(saveKey('voyage'))
-  return raw ? restoreFrame(JSON.parse(raw)) : null
+
+export function saved(slot:'single'|'duo') {
+  const frame=readSave<Frame>(slot)
+  return frame ? restoreFrame(frame) : null
+}
+
+export function voyages() {
+  return [saved('single'),saved('duo')].filter(run=>run!==null)
 }
 
 function drillKey(region:number,difficulty:number,hero:number,alt=false) {
@@ -62,7 +67,7 @@ export function logRun(r:Run,final=false,round?:string) {
       const p=r.players[0]
       const id=drillKey(r.stage.region,r.difficulty,p.hero,p.alt)
       book.trials[id]=Math.min(book.trials[id]??r.t,r.t)
-      localStorage.setItem(saveKey('log'),JSON.stringify(book))
+      writeSave('log',book)
     }
     return
   }
@@ -99,7 +104,7 @@ export function logRun(r:Run,final=false,round?:string) {
       book.fastest=Math.min(book.fastest || r.t,r.t)
     }
   }
-  localStorage.setItem(saveKey('log'),JSON.stringify(book))
+  writeSave('log',book)
 }
 
 export function duration(ticks: number) {

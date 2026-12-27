@@ -1,4 +1,4 @@
-import { saveKey, player, returnToLobby } from '#platform/session'
+import { readSave, writeSave, saveKey, player, returnToLobby } from '#platform/session'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, BookOpen, ChevronRight, ChevronsRight, Settings as Gear, Volume2, VolumeX, Play } from 'lucide-react'
@@ -16,15 +16,14 @@ import {
 import { maps, type User, type Settings } from '../shared/world.ts'
 import { recordMedals } from './album.ts'
 import { sound, soundtrack, volume, prefs } from './audio.ts'
-import { Art, Avatar, Modal, Guide, Options, Setup, levels } from './ui.tsx'
-import { Account, Lobby, Waiting, useOnline } from './multiplayer.tsx'
+import { Art, Avatar, Modal, Guide, Options, Preview, Setup, levels } from './ui.tsx'
+import { Account, Chat, Lobby, Waiting, useOnline } from './multiplayer.tsx'
 import './style.css'
 const Match = lazy(() => import('./Match.tsx'))
 const Practice = lazy(() => import('./Practice.tsx'))
 type View = 'home' | 'single' | 'online'
 type Popup =
-  'account' | 'guide' | 'practice' | 'options' | 'setup' | 'resume' | 'create' | 'leave' | ''
-const soloKey = saveKey('solo')
+  'account' | 'guide' | 'practice' | 'options' | 'setup' | 'resume' | 'create' | 'leave' | 'abandon' | ''
 const query = new URLSearchParams(location.search)
 const invitation = query.get('room')
 const shortcut = query.get('mode')
@@ -52,7 +51,7 @@ function App() {
   const [view, go] = useState<View>('home')
   const [popup, show] = useState<Popup>('')
   const [user, setUser] = useState<User>({ id: player.id, name: player.name, ...player.profile as Pick<User, 'wins' | 'games'> })
-  const [saved, save] = useState<Game | null>(() => JSON.parse(localStorage.getItem(soloKey) || 'null'))
+  const [saved, save] = useState<Game | null>(() => readSave<Game>('solo'))
   const resume = saved?.phase === 'over' ? null : saved
   const [fast, setFast] = useState(localStorage.getItem(saveKey('graphics')) === 'fast')
   const [mute, setMute] = useState(!!prefs.muted)
@@ -70,15 +69,13 @@ function App() {
     setMute(!!prefs.muted)
   }
   function saveSolo(g: Game) {
-    if (g.phase === 'over') {
-      recordMedals(g)
-      localStorage.removeItem(soloKey)
-    } else localStorage.setItem(soloKey, JSON.stringify(g))
+    if (g.phase === 'over') recordMedals(g)
+    writeSave('solo', g.phase === 'over' ? null : g)
     save(g)
   }
-  function solo(a: Action) {
+  function solo(a?: Action) {
     const g = structuredClone(saved!)
-    if (act(g, a)) saveSolo(g)
+    if (act(g, a ?? autoAction(g))) saveSolo(g)
   }
   function finishSolo() {
     const g = structuredClone(saved!)
@@ -126,12 +123,18 @@ function App() {
     const auto = saved.players[saved.turn].bot || ['move', 'next'].includes(saved.phase)
     if (!auto) return
     const delay = saved.phase === 'move' ? moveDuration(saved) : saved.phase === 'next' ? 1150 : 730
-    const timer = setTimeout(() => solo(autoAction(saved)), delay / speed)
+    const timer = setTimeout(() => solo(), delay / speed)
     return () => clearTimeout(timer)
   }, [saved, view, popup, speed])
   function single() {
     show(resume ? 'resume' : 'setup')
   }
+  const saveAndLeave = (
+    <button className="btn gold" disabled={online.busy} onClick={() => online.send({ op: 'save' }, close)}>
+      保存并离开
+    </button>
+  )
+  const abandon = <button className="soft" onClick={() => show('abandon')}>放弃席位</button>
   const popups = {
     '': null,
     account: <Account close={close} user={user} hero={hero} />,
@@ -200,23 +203,33 @@ function App() {
         </div>
       </Modal>
     ),
-    leave: (
+    leave: view === 'online' && game && game.phase !== 'over' ? (
+      <Modal title="离开对局？" onClose={close}>
+        <div className="stack pad">
+          <p>保存后大家都会暂停。下次登录同一账号，从联机大厅返回对局。</p>
+          {online.error && <span role="alert">{online.error}</span>}
+          {saveAndLeave}
+          {abandon}
+        </div>
+      </Modal>
+    ) : (
       <Modal title={view === 'single' ? '返回首页？' : '离开房间？'} onClose={close}>
         <div className="stack pad">
-          <p>
-            {view === 'single'
-              ? '对局已自动保存在这台设备上。'
-              : game
-                ? '离开后将由电脑接管本局。'
-                : '离开后需要重新加入房间。'}
-          </p>
+          <p>{view === 'single' ? '进度会自动保存到你的账号，换设备也能继续。' : '离开后需要重新加入房间。'}</p>
           <div className="row equal">
-            <button className="soft" onClick={close}>
-              取消
-            </button>
-            <button className="btn gold" onClick={leave}>
-              确认离开
-            </button>
+            <button className="soft" onClick={close}>取消</button>
+            <button className="btn gold" onClick={leave}>确认离开</button>
+          </div>
+        </div>
+      </Modal>
+    ),
+    abandon: (
+      <Modal title="放弃席位？" onClose={close}>
+        <div className="stack pad">
+          <p>放弃后不能再回到本局。{room?.members.length === 1 ? '你是最后一位玩家，这局存档也会删除。' : '你的角色将由电脑接管。'}</p>
+          <div className="row equal">
+            <button className="soft" onClick={close}>取消</button>
+            <button className="btn gold" disabled={online.busy} onClick={leave}>确认放弃</button>
           </div>
         </div>
       </Modal>
@@ -290,9 +303,12 @@ function App() {
                 </span>
                 <ChevronsRight />
               </button>
-              <button className="menuBtn blue" onClick={() => go('online')}>
+              <button className="menuBtn blue" aria-label="联机游戏" onClick={() => go('online')}>
                 <Art i={11} />
-                <span>联机游戏</span>
+                <span>
+                  联机游戏
+                  {online.rooms.some((r) => r.playing) && <small>返回未完对局</small>}
+                </span>
                 <ChevronsRight />
               </button>
               <button className="help" onClick={() => show('guide')}>
@@ -315,7 +331,39 @@ function App() {
         />
       )}
       {view === 'online' && room && !game && <Waiting online={online} leave={() => show('leave')} />}
-      {game && (
+      {view === 'online' && room?.paused && game && (
+        <main className="lobby">
+          <div className="panel lobbyPanel">
+            <header className="panelTitle"><h1>对局已暂停</h1></header>
+            {online.status && <span role="alert">{online.status}</span>}
+            <div className="waiting pad">
+              <section className="stack">
+                <div className="roomMap">
+                  <Preview map={game.map} />
+                  <div>
+                    <h3>{maps[game.map].name}</h3>
+                    <p>#{room.id} · 第 {game.round} / {game.limit} 回合</p>
+                  </div>
+                </div>
+                <p>{room.members.every((m) => m.online)
+                  ? '大家都已到席，可以继续游戏了。'
+                  : '可以等好友回来。现在继续，离线玩家将由电脑暂时代管。'}</p>
+                <button
+                  className="btn blue"
+                  disabled={online.busy || !!online.status}
+                  onClick={() => online.send({ op: 'resume' })}
+                >
+                  继续游戏
+                </button>
+                {saveAndLeave}
+                {abandon}
+              </section>
+              <Chat online={online} />
+            </div>
+          </div>
+        </main>
+      )}
+      {game && !room?.paused && (
         <Suspense
           fallback={
             <div className="loading">

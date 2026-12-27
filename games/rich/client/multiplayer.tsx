@@ -326,10 +326,11 @@ export function Lobby({
                 <button
                   key={r.id}
                   className="roomLine"
-                  disabled={r.playing || r.players + r.bots >= 4 || busy}
+                  disabled={(!r.playing && r.players + r.bots >= 4) || busy}
                   onClick={() => {
                     setError('')
-                    if (r.locked) select(r)
+                    if (r.playing) send({ op: 'return', id: r.id })
+                    else if (r.locked) select(r)
                     else join(r)
                   }}
                 >
@@ -339,14 +340,15 @@ export function Lobby({
                       {r.locked && <Lock size={16} />} {r.name}
                     </strong>
                     <p>
-                      #{r.id} · {maps[r.map].name} · {r.rounds} 回合
+                      #{r.id} · {maps[r.map].name} · {r.playing ? `第 ${r.round} / ` : ''}{r.rounds} 回合
                     </p>
+                    {r.playing && <p>{r.names?.join('、')}</p>}
                   </div>
                   <span>
                     <UsersRound />
                     {r.players}/{4 - r.bots}
                   </span>
-                  <b>{r.playing ? '对局中' : r.players + r.bots >= 4 ? '已满' : '加入'}</b>
+                  <b>{r.playing ? '返回对局' : r.players + r.bots >= 4 ? '已满' : '加入'}</b>
                 </button>
               ))}
             </div>

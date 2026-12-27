@@ -134,10 +134,10 @@ export function menu(g: Game, p: Player) {
     ${g.mode === 'endless' ? '<p class="tale"><strong>' + mutators[g.modifier] + '</strong>　' + modifierHints[g.modifier] + '</p>' : ''}
     ${g.lamps.some(l => !l.lit) ? '<p class="tale">用爆风点亮两盏金灯，破除蚀月之影的护盾。</p>' : ''}
     ${g.mode === 'pvp' ? '<p class="center">' + g.players.map(v => escape(v.name) + ' ' + v.wins + ' 胜').join('　') + '</p>' : ''}
-    ${g.solo ? '' : '<p class="center"><strong>联机对局仍在进行</strong></p>'}
-    <div class="actions">${button('resume', '继续游戏', 'gold')}</div>
+    ${g.solo ? '' : '<p class="center"><strong>对局仍在继续，所有玩家离开后暂停</strong></p>'}
+    <div class="actions">${button('resume', '继续游戏', 'gold')}${button('save', '保存并离开', 'blue')}</div>
     <div class="actions">${button('guide','手册','', 'book')}${button('settings','设置','', 'gear')}</div>
-    <div class="actions">${button('quit', g.solo ? '结束冒险' : '退出房间', 'danger')}</div>
+    <div class="actions">${button('quit', '放弃本局', 'danger')}</div>
     ${p.boost ? '<p class="center">剩余雷光炸弹 × ' + p.boost + '</p>' : ''}
     ${bag ? '<h3>持有的遗物</h3>' + bag : ''}`, 'resume')
 }
@@ -254,7 +254,7 @@ export function match(root: HTMLElement, initial: Game, id: number, send: (r: Re
     get paused() { return paused },
     snapshot(g: Game) { state = g; mark = performance.now() },
     pause(value: boolean, notify = true) {
-      if (paused === value || !state.solo) return
+      if (paused === value || (notify && !state.solo)) return
       paused = value
       mark = performance.now()
       if (notify) send({ op: 'pause' })

@@ -12,8 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/crypto/scrypt"
-	_ "modernc.org/sqlite"
 )
 
 const Lifetime = 30 * 24 * time.Hour
@@ -33,21 +33,19 @@ type Session struct {
 	Expires time.Time
 }
 
-func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+func Open(databaseURL string) (*Store, error) {
+	db, err := sql.Open("pgx", databaseURL)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 	_, err = db.Exec(`
-		PRAGMA journal_mode=WAL;
-		PRAGMA foreign_keys=ON;
 		CREATE TABLE IF NOT EXISTS users (
-			id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-			salt BLOB NOT NULL, hash BLOB NOT NULL
+			id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name TEXT NOT NULL,
+			salt BYTEA NOT NULL, hash BYTEA NOT NULL
 		);
+		CREATE UNIQUE INDEX IF NOT EXISTS users_name ON users (lower(name));
 		CREATE TABLE IF NOT EXISTS sessions (
-			token TEXT PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), expires INTEGER NOT NULL
+			token TEXT PRIMARY KEY, uid INTEGER NOT NULL REFERENCES users(id), expires BIGINT NOT NULL
 		);
 	`)
 	if err != nil {
@@ -83,7 +81,7 @@ func (s *Store) Login(name, password string, register bool, previous string) (*S
 		salt = make([]byte, 16)
 		rand.Read(salt)
 	} else {
-		err := s.db.QueryRow("SELECT id,salt,hash FROM users WHERE name=?", name).Scan(&uid, &salt, &hash)
+		err := s.db.QueryRow("SELECT id,salt,hash FROM users WHERE lower(name)=lower($1)", name).Scan(&uid, &salt, &hash)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrLogin
 		}
@@ -105,7 +103,7 @@ func (s *Store) Login(name, password string, register bool, previous string) (*S
 	}
 	defer tx.Rollback()
 	if register {
-		err = tx.QueryRow("INSERT INTO users(name,salt,hash) VALUES(?,?,?) ON CONFLICT(name) DO NOTHING RETURNING id", name, salt, key).Scan(&uid)
+		err = tx.QueryRow("INSERT INTO users(name,salt,hash) VALUES($1,$2,$3) ON CONFLICT DO NOTHING RETURNING id", name, salt, key).Scan(&uid)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrTaken
 		}
@@ -115,11 +113,11 @@ func (s *Store) Login(name, password string, register bool, previous string) (*S
 	}
 	token := rand.Text()
 	now := time.Now()
-	_, err = tx.Exec("DELETE FROM sessions WHERE token=? OR expires<=?", previous, now.Unix())
+	_, err = tx.Exec("DELETE FROM sessions WHERE token=$1 OR expires<=$2", previous, now.Unix())
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec("INSERT INTO sessions VALUES(?,?,?)", token, uid, now.Add(Lifetime).Unix())
+	_, err = tx.Exec("INSERT INTO sessions VALUES($1,$2,$3)", token, uid, now.Add(Lifetime).Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +134,7 @@ func (s *Store) Current(token string) (*Session, error) {
 	var result Session
 	var expires int64
 	err := s.db.QueryRow(`SELECT u.id,u.name,s.expires FROM sessions s JOIN users u ON s.uid=u.id
-		WHERE s.token=? AND s.expires>?`, token, time.Now().Unix()).Scan(&result.ID, &result.Name, &expires)
+		WHERE s.token=$1 AND s.expires>$2`, token, time.Now().Unix()).Scan(&result.ID, &result.Name, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -149,6 +147,6 @@ func (s *Store) Current(token string) (*Session, error) {
 }
 
 func (s *Store) Logout(token string) error {
-	_, err := s.db.Exec("DELETE FROM sessions WHERE token=?", token)
+	_, err := s.db.Exec("DELETE FROM sessions WHERE token=$1", token)
 	return err
 }

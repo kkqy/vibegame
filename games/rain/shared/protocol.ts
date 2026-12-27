@@ -10,12 +10,13 @@ export type ClientPacket =
   | { type: 'input', mask: number }
   | { type: 'ready', ready: boolean }
   | { type: 'hero', hero: number, alt?: boolean }
-  | { type: 'start' | 'lobby' | 'leave' }
+  | { type: 'start' | 'lobby' | 'leave' | 'saveExit' }
   | { type: 'ping', stamp: number }
 
 export type Frame = Omit<Run, 'stage'>
 export type ServerPacket =
   | { type: 'welcome', code: string, id: number }
+  | { type: 'left', code:string, saved:boolean }
   | { type: 'lobby', lobby: Lobby }
   | { type: 'state', frame: Frame }
   | { type: 'error', message: string, fatal: boolean }

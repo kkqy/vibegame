@@ -4,8 +4,9 @@ import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { chromium } from 'playwright-core'
-import { project } from '../scripts/games.mjs'
+import { developmentDB, project } from '../scripts/games.mjs'
 import { buildWeb } from '../scripts/build.mjs'
 
 const id = process.argv[2]
@@ -13,10 +14,10 @@ const target = project(id)
 const data = mkdtempSync(resolve('.tmp/browser-'))
 const dist = data + '/dist'
 const problems = []
-let server, browser, url
+let server, browser, url, database, databaseURL
 function start(port) {
   server = spawn(data + '/vibegame', [], {
-    env: { ...process.env, HOST: '127.0.0.1', PORT: port, DATA_DIR: data, DIST_DIR: dist, COOKIE_SECURE: 'false' },
+    env: { ...process.env, HOST: '127.0.0.1', PORT: port, DATABASE_URL: databaseURL, DIST_DIR: dist, COOKIE_SECURE: 'false' },
   })
   return new Promise((ready, reject) => {
     server.once('error', reject)
@@ -86,6 +87,12 @@ async function home(p) {
 try {
   await buildWeb({ ...target, dist })
   execFileSync('go', ['build', '-o', data + '/vibegame', ...target.goFiles], { stdio: 'inherit' })
+  database = spawn('go', ['run', 'scripts/database.go'], {
+    env: { ...process.env, DATABASE_URL: developmentDB }, stdio: ['pipe', 'pipe', 'inherit'],
+  })
+  const lines = createInterface({ input: database.stdout })
+  databaseURL = (await lines[Symbol.asyncIterator]().next()).value
+  assert.ok(databaseURL, '无法创建临时数据库')
   url = await start(0)
   browser = await chromium.launch({
     executablePath: process.env.CHROME_PATH || '/opt/google/chrome/chrome',
@@ -112,6 +119,13 @@ try {
       const { play } = await import('../' + path)
       await play({
         a, b, click, home, restart, enter: () => enter(a, game),
+        async otherDevice() {
+          const device = await open(1366, 800)
+          await device.goto('/')
+          await signIn(device, '蓝莓船长')
+          await enter(device, game)
+          return device
+        },
         async switchAccount(name) {
           await a.goto('/')
           await click(a, '退出登录')
@@ -168,5 +182,11 @@ try {
 } finally {
   await browser?.close()
   await stop()
+  if (database?.exitCode === null) {
+    const done = once(database, 'exit')
+    database.stdin.end()
+    const [code] = await done
+    assert.equal(code, 0, '临时数据库清理失败')
+  }
   rmSync(data, { recursive: true, force: true })
 }

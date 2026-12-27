@@ -11,8 +11,7 @@ import (
 
 // Services 由平台创建并关闭，游戏在启动时用它初始化自己的表或存档。
 type Services struct {
-	DB      *sql.DB
-	DataDir string
+	DB *sql.DB
 }
 
 type Open func(Services) (Game, error)
@@ -23,7 +22,9 @@ type Query func(uid int, params url.Values) (any, error)
 type Game struct {
 	Lobby    realtime.Game
 	Interval time.Duration
-	// Profile 仅在进入本游戏时读取。没有个人战绩或额外接口的游戏可省略后两项。
+	// SaveSlots 声明本游戏允许浏览器保存的个人进度，联机快照仅由服务端写入。
+	SaveSlots []string
+	// Profile 仅在进入本游戏时读取。
 	Profile func(uid int) (any, error)
 	Queries map[string]Query
 }

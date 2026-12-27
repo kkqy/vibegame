@@ -1,6 +1,6 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, globSync } from 'node:fs'
-import { project } from './games.mjs'
+import { developmentDB, project } from './games.mjs'
 import { buildWeb } from './build.mjs'
 
 const [task, id] = process.argv.slice(2)
@@ -34,10 +34,12 @@ switch (task) {
     break
   case 'dev': {
     await buildWeb(target)
-    const env = { HOST: process.env.HOST || '127.0.0.1', DIST_DIR: target.dist }
+    const env = { HOST: process.env.HOST || '127.0.0.1', DIST_DIR: target.dist, DATABASE_URL: developmentDB }
     if (id) {
       env.PORT = process.env.PORT || target.games[0].devPort
-      env.DATA_DIR = '.tmp/games/' + id + '/data'
+      env.DATABASE_URL = execFileSync('go', ['run', 'scripts/database.go', id + '_' + env.PORT], {
+        env: { ...process.env, ...env }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'],
+      }).trim()
       // 浏览器按主机共享 Cookie，同一游戏的多个工作树也可用不同端口分别登录。
       env.COOKIE_NAME = 'vibe-' + id + '-' + env.PORT
     }

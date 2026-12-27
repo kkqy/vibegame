@@ -119,6 +119,7 @@ type game struct {
 	Events     []event        `json:"events"`
 
 	board  []tile
+	rng    rand.PCG
 	random func() float64
 }
 
@@ -128,13 +129,14 @@ func pick[T any](g *game, values []T) T {
 func (g *game) die() int { return 1 + int(g.random()*6) }
 
 func newGame(island, rounds int, seats []seat, bots int, random func() float64) *game {
-	if random == nil {
-		random = rand.Float64
-	}
 	board := catalog.Boards[island]
 	g := &game{Map: island, Limit: rounds, Round: 1, Difficulty: 1, Market: [4][]int{{100}, {120}, {140}, {160}},
 		Lots: make([]lot, len(board)), Traps: map[int]string{}, Phase: "roll", Dice: []int{}, Path: []int{}, Sale: []string{},
 		Events: []event{{Text: "出发啦！点地块查看价格与租金", Kind: "start"}}, board: board, random: random}
+	if random == nil {
+		g.rng.Seed(rand.Uint64(), rand.Uint64())
+		g.random = rand.New(&g.rng).Float64
+	}
 	for i := range g.Lots {
 		g.Lots[i].Owner = -1
 	}

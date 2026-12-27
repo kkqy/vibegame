@@ -242,7 +242,7 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
             [
               UsersRound,
               '和好友一起玩',
-              '登录后在大厅创建或加入房间。准备好后由房主开局，每一步都有限时。掉线后电脑代管，及时重连可以回到座位。',
+              '登录后在大厅创建或加入房间。准备好后由房主开局，每一步都有限时。掉线时由电脑代管，全员掉线会暂停。选「保存并离开」可暂停整局，下次从联机大厅返回原座位。',
             ],
             [
               ShieldCheck,
@@ -467,7 +467,7 @@ export function Challenges({ map, g, select }: { map: number; g?: Game; select?:
       <p>
         {g?.phase === 'over'
           ? '星章按本局结算时的成绩收集，已获得的星章会一直保留。'
-          : '挑战可分多局完成，结算时自动收集星章，保存在本机。'}
+          : '挑战可分多局完成，结算时星章会自动保存到你的账号。'}
       </p>
     </section>
   )

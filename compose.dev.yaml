@@ -1,0 +1,14 @@
+# 本机开发使用独立的数据库卷。正式部署只加载 compose.yaml。
+name: vibegame-dev
+services:
+  postgres:
+    extends:
+      file: compose.yaml
+      service: postgres
+    environment:
+      POSTGRES_PASSWORD: vibegame
+    ports:
+      - "127.0.0.1:55432:5432"
+    restart: "no"
+volumes:
+  pgdata:

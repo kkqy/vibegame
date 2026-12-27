@@ -394,6 +394,15 @@ test('岛民邀约按手牌与持股的剩余空间折现，奖励只能领取�
   assert.equal(assets(g, 0) - before, 360)
   assert.ok(!act(g, { type: 'visit', index: 0 }))
 })
+test('续玩时保留电脑决策、骰子和抽牌的随机序列', () => {
+  const g = createGame(1, 12, bots([], 3))
+  for (let i = 0; i < 15; i++) act(g, autoAction(g))
+  const restored = JSON.parse(JSON.stringify(g))
+  for (const game of [g, restored]) {
+    while (game.phase !== 'over') act(game, autoAction(game))
+  }
+  assert.deepEqual(restored, g)
+})
 test('所有地图、难度、回合数及人数均能完成整局，不会卡在商店、破产或卡片选择', () => {
   maps.forEach((_, map) => {
     for (const limit of rounds)

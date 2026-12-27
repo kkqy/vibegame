@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 
+export const developmentDB = process.env.DATABASE_URL || 'postgres://vibegame:vibegame@127.0.0.1:55432/vibegame?sslmode=disable'
+
 // 只读取本次选择的清单。其他游戏的文件可以处在尚未写完的状态。
 export function project(id) {
   const ids = readdirSync('games').filter(name => existsSync('games/' + name + '/game.json'))
