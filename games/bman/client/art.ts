@@ -1,6 +1,7 @@
 import type { Vehicle } from '../shared/content.ts'
 import { vehicle } from './vehicles.ts'
 import { landIcon } from './terrain.ts'
+import { creatures, heroes } from './sheets.ts'
 
 // 手绘图标的每个字符对应一格像素。
 type Palette = Record<string, string>
@@ -559,12 +560,6 @@ const faces: Record<string, Frame> = {
   'boss-0': [5, 694, 349, 353], 'boss-1': [356, 688, 340, 348],
   'boss-2': [696, 700, 382, 346], 'boss-3': [1084, 689, 354, 367],
 }
-function sheet(name: string) {
-  const image = new Image()
-  image.src = '/bman/art/' + name + '.webp'
-  return image
-}
-const heroes = sheet('cats'), creatures = sheet('foes')
 function hero(i: number, pose: number): Frame {
   return [[14,321,635,947][pose], [11,320,637,949][i], 281, 298]
 }
@@ -578,8 +573,8 @@ export function sprite(name: string) {
     const [, variant, face, frame] = name.split('-').map(Number)
     const pose = face === 0 ? 3 : face % 2 === 1 ? frame || 1 : 0
     const [x, y, w, h] = faces[name] || hero(variant, pose)
-    const atlas = faces[name] ? creatures : heroes
-    if (!atlas.naturalWidth) return s
+    const atlas = (faces[name] ? creatures : heroes).source
+    if (!atlas.width) return s
     s.width = s.height = 80
     if (face === 3 || ((face === 0 || face === 2) && frame === 1)) {
       ctx.translate(s.width, 0)

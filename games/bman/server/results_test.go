@@ -139,4 +139,10 @@ func TestRestoreBattleAndFinishOnce(t *testing.T) {
 	if err := store.DB().QueryRow("SELECT count(*) FROM game_records WHERE game_id='bman'").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("应为两位玩家各保存一条战绩 %d %v", count, err)
 	}
+	for _, p := range resumed.game.Players {
+		rows, err := l.history(p.ID)
+		if err != nil || len(rows) != 1 || rows[0].Cat != p.Cat || rows[0].Wins != p.Wins || rows[0].Winner != a.ID || rows[0].Ended == 0 {
+			t.Fatalf("重启后应只读到本人的出战伙伴和获胜回合 %+v %v", rows, err)
+		}
+	}
 }

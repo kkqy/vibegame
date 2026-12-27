@@ -14,12 +14,13 @@ func (g *game) ride(p *player, cell int) {
 			continue
 		}
 		if p.Vehicle == "" {
+			p = g.pickupWinner(p, cell, true)
 			g.Vehicles = slices.Delete(g.Vehicles, i, i+1)
 		} else {
 			g.Vehicles[i].Kind = p.Vehicle
 		}
 		p.Vehicle = item.Kind
-		g.emit("ride", cell, vehicleNames[item.Kind])
+		g.emitAction(p, "ride", cell, vehicleNames[item.Kind])
 		return
 	}
 }
@@ -41,16 +42,11 @@ func (g *game) driveTime(p *player, dest int) int {
 	return duration
 }
 
-func (g *game) dash(p *player, cell, dir int) {
-	if dir < 0 {
-		dir = p.Face
-	}
-	steps, cd, inv := 2, 5*ticks, 16
-	switch p.Vehicle {
-	case "bike":
-		steps, inv = 4, 12
-	case "drill":
-		cd = 6 * ticks
+// 陪练试算落点时不破箱，只有实际冲刺才改变地形。
+func (g *game) dashTarget(p *player, cell, dir int) int {
+	steps := 2
+	if p.Vehicle == "bike" {
+		steps = 4
 	}
 	dest := cell
 	for i := 1; i <= steps; i++ {
@@ -60,10 +56,7 @@ func (g *game) dash(p *player, cell, dir int) {
 		}
 		tile := g.Grid[c]
 		if p.Vehicle == "drill" && tile == "+" {
-			g.reveal([]int{c}, p)
-			g.forecastDirty = true
-			dest = c
-			break
+			return c
 		}
 		// 可以掠过炸弹，气垫艇还能越过一格断崖。这两处都不能落脚。
 		if p.Vehicle == "skiff" && i == 1 && tile == "_" {
@@ -75,11 +68,32 @@ func (g *game) dash(p *player, cell, dir int) {
 			break
 		}
 	}
+	return dest
+}
+func (g *game) dash(p *player, cell, dir int) {
+	if dir < 0 {
+		dir = p.Face
+	}
+	cd, inv := 5*ticks, 16
+	switch p.Vehicle {
+	case "bike":
+		inv = 12
+	case "drill":
+		cd = 6 * ticks
+	}
+	dest := g.dashTarget(p, cell, dir)
+	if g.Grid[dest] == "+" {
+		g.reveal([]int{dest}, p)
+		g.forecastDirty = true
+	}
 	p.stand(dest)
+	if g.Tutorial == "practice" && p.Vehicle == "bike" && dest != cell {
+		g.Tutorial = "ride"
+	}
 	p.Face, p.Queued = dir, -1
 	if p.has("blur") {
 		cd, inv = cd/2, 27
 	}
 	p.Dash, p.DashFX, p.Inv = g.Now+cd, g.Now+9, max(p.Inv, g.Now+inv)
-	g.emit("dash", cell, "")
+	g.emitAction(p, "dash", cell, "")
 }

@@ -1,5 +1,27 @@
 import type { Vehicle } from '../shared/content.ts'
 
+export function landingCue(c: CanvasRenderingContext2D, x: number, y: number, face: number, crate: boolean, cycle: number) {
+  c.save()
+  c.translate(x, y)
+  c.rotate((face - 1) * Math.PI / 2)
+  const color = crate ? '#ffe650' : '#68ffed'
+  const step = Math.round(Math.sin(cycle * .2) * 2)
+  for (const border of [2, 0]) {
+    c.fillStyle = border ? '#161735' : color
+    const edge = -14 - border
+    for (let i = 0; i < 4; i++) {
+      c.fillRect(edge, edge, 7 + 2 * border, 3 + 2 * border)
+      c.fillRect(edge, edge, 3 + 2 * border, 7 + 2 * border)
+      c.rotate(Math.PI / 2)
+    }
+    // 箭头贴近来路一侧，留出中央的地形图案。
+    for (let i = -3; i <= 3; i++) {
+      c.fillRect(-9 - Math.abs(i) * 2 + step - border, 2 * i - 1 - border, 4 + 2 * border, 2 + 2 * border)
+    }
+  }
+  c.restore()
+}
+
 // 车头朝右或朝下绘制，车轮、钻头和气垫的动效共用行进节拍。
 export function vehicle(c: CanvasRenderingContext2D, kind: Vehicle, face: number, frame: number) {
   const side = face === 1 || face === 3, back = face === 0

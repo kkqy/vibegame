@@ -1,0 +1,88 @@
+.training {
+  --field: min(94vw, 42rem, calc((100dvh - 17rem) * 1.4));
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1rem; height: 100%; font-family: var(--display); touch-action: none;
+}
+.training-head, .training-keys, .goals, .training-keys > span, .goals span {
+  display: flex; align-items: center; gap: .62rem;
+}
+.training-head, .training-field, .training-keys, #lesson {
+  background: #23284eee; border: 3px solid #151332; border-radius: 6px;
+  box-shadow: 0 .32rem #0d102b9e, inset 0 0 0 2px #6a76a5;
+}
+.training-head, .training-keys {
+  width: min(94vw, max(32rem, var(--field))); justify-content: space-between; padding: .42rem .85rem;
+}
+.training-head strong { font-weight: 400; color: var(--gold); font-size: 1.56rem; }
+.training-head .tile { width: 44px; height: 44px; flex-shrink: 0; }
+.training-head .tile .pixel { width: 1.32rem; height: 1.32rem; }
+.goals { font-size: 1.14rem; gap: .58rem; }
+.goals span { padding: .42rem .54rem; background: #16193c; border-radius: 4px; gap: .32rem; }
+.goals .done { background: #215669; color: var(--mint); box-shadow: inset 0 -.2rem #56dabb; }
+.goals .pixel { width: 1.55rem; height: 1.55rem; }
+#lesson {
+  padding: .55rem 1.25rem; color: var(--mint); font-size: min(1.6rem,5.2vw);
+  text-align: center; background: #0e2449; box-shadow: 0 .32rem #0d102b9e, inset 0 0 0 2px #359ab4;
+}
+#lesson.urgent { color: #fff8d5; background: #981c3c; box-shadow: inset 0 0 0 2px #ff885d; }
+.training-field { position: relative; width: var(--field); overflow: hidden; flex: none; }
+.training-field #board { aspect-ratio: 7 / 5; }
+.training-field::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 0 0 3px #8c90ad; }
+#route {
+  position: absolute; width: 12.6%; aspect-ratio: 1; transform: translate(-50%,-50%);
+  display: grid; place-items: center; border: max(2px,.18rem) dashed var(--mint); border-radius: 18%;
+  box-shadow: 0 0 0 2px #113146, inset 0 0 0 2px #113146; background: #11285f5c;
+}
+#route .pixel { width: 48%; height: 70%; transform: rotate(var(--turn)); filter: drop-shadow(0 2px #16193c); }
+#route.pickup { background: transparent; }
+#route.pickup .pixel { display: none; }
+.training-keys { justify-content: space-evenly; font-size: 1.3rem; padding-block: .82rem; }
+.training-keys kbd { font-size: .92em; }
+.training .suggested { outline: 3px solid var(--mint); outline-offset: 2px; }
+.training .swap { background: #138279; }
+.training .swap:disabled { background: #364969; color: #b9c5dd; }
+.training .trigger.dodge:only-child { align-self: center; width: min(26vw,14dvh,8rem); font-size: 1.3rem; }
+@media (pointer: coarse), (max-width: 700px) {
+  .training {
+    --pad: min(41vw,22dvh,14rem);
+    --field: min(94vw,42rem,calc((100dvh - var(--pad) - 12rem) * 1.4));
+  }
+  .training-keys { display: none; }
+  .training .mobile-bar { margin-top: 0; }
+}
+@media (max-width: 440px), (max-height: 540px) {
+  .training { gap: .54rem; }
+  .training-head { padding: .22rem .48rem; gap: .42rem; }
+  .training-head strong { font-size: 1.2rem; }
+  .goals { font-size: 1rem; gap: .4rem; }
+  .goals span { padding: .38rem; gap: .2rem; }
+  .goals .pixel { width: 1.35rem; height: 1.35rem; }
+  #lesson { padding: .32rem .92rem; }
+}
+@media (max-width: 370px) {
+  .goals span { padding-inline: .24rem; }
+  .goals { gap: .2rem; }
+}
+@media (max-width: 314px) {
+  .goals .pixel { display: none; }
+  .goals span, .training-head strong { white-space: nowrap; }
+}
+@media (max-height: 540px) {
+  .training { --field: min(94vw, calc((100dvh - 14.7rem) * 1.4)); }
+}
+@media (max-height: 540px) and ((aspect-ratio < 5/4) or (width < 470px)) {
+  .training { --pad: min(32vw,28dvh); --field: min(94vw,calc((100dvh - var(--pad) - 10rem) * 1.4)); }
+  .training .mobile-bar { display: flex; }
+}
+@media (min-width: 440px) and (min-aspect-ratio: 5/4) and ((pointer: coarse) or (max-width: 700px)) {
+  .training { --field: min(50vw,calc((100dvh - 10.7rem) * 1.4)); }
+  .training .mobile-bar {
+    display: flex; width: 100%; position: absolute; bottom: max(7%,env(safe-area-inset-bottom));
+    padding-inline: max(1.75vw,env(safe-area-inset-left),env(safe-area-inset-right));
+  }
+  .training .dpad { --pad: min(20vw,45dvh); }
+  .training .triggers { position: static; width: auto; height: min(32dvh,17vw); gap: .5rem; }
+  .training .trigger { position: static; width: min(10.8vw,24dvh); }
+  .training .trigger.dodge { width: max(42px,min(8.6vw,20dvh)); }
+  .training .trigger.dodge:only-child { width: min(15vw,25dvh); margin-right: 2vw; }
+}

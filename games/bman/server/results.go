@@ -1,11 +1,14 @@
 package bman
 
 import (
+	"cmp"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
 
+	"github.com/kkqy/vibegame/internal/realtime"
 	"github.com/kkqy/vibegame/internal/saves"
 )
 
@@ -39,6 +42,41 @@ type Stats struct {
 type Rank struct {
 	Name string `json:"name"`
 	Stats
+}
+
+type result struct {
+	Mode    string `json:"mode"`
+	Solo    bool   `json:"solo"`
+	Cat     int    `json:"cat"`
+	Floor   int    `json:"floor"`
+	Cleared int    `json:"cleared"`
+	Score   int    `json:"score"`
+	Kills   int    `json:"kills"`
+	Seconds int    `json:"seconds"`
+	Wins    int    `json:"wins"`
+	Winner  int    `json:"winner"`
+	Ended   int64  `json:"ended,omitzero"`
+}
+
+func (l *Lobby) history(uid int) ([]result, error) {
+	rows, err := l.db.Query("SELECT result, ended FROM game_records WHERE game_id='bman' AND uid=$1 ORDER BY id DESC LIMIT 10", uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []result{}
+	for rows.Next() {
+		var data []byte
+		var r result
+		if err = rows.Scan(&data, &r.Ended); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(data, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // 过关时只更新最高纪录，整场结束才累计局数和胜场。
@@ -77,46 +115,79 @@ func (l *Lobby) ranking(mode string) ([]Rank, error) {
 	return out, rows.Err()
 }
 
-// 结算战绩和移除存档一起提交，避免重启后从最后一帧再结算一次。
+// 每次过关只带走本关的成绩和收件人，写入期间不再读取房间、玩家或大厅的连接表。
+type playerResult struct {
+	id     int
+	client *realtime.Client
+	stats  Stats
+	record result
+}
+
 func (l *Lobby) saveResults(t *table) error {
-	g := t.game
+	g, code := t.game, t.Code
 	over := g.Phase == "over"
 	practice := slices.ContainsFunc(g.Players, func(p *player) bool { return p.Bot })
+	var players []playerResult
+	for _, p := range g.Players {
+		if practice || p.Gone {
+			continue
+		}
+		update := playerResult{id: p.ID, client: l.clients[p.ID]}
+		switch g.Mode {
+		case "story":
+			update.stats.Cleared, update.stats.Best = g.Cleared, p.Score
+		case "endless":
+			update.stats.Endless = g.Cleared
+		}
+		if over {
+			update.stats.Games = 1
+			update.stats.Wins = bonus(g.Mode == "pvp" && g.Winner == p.ID)
+			update.record = result{
+				Mode: g.Mode, Solo: g.Solo, Cat: p.Cat, Floor: g.Floor, Cleared: g.Cleared, Score: p.Score,
+				Kills: p.Kills, Seconds: g.Elapsed / ticks, Wins: p.Wins, Winner: g.Winner,
+			}
+		}
+		players = append(players, update)
+	}
+	// 玩家换队后旧局仍可能推进。不同房间按同一顺序更新战绩，避免座次相反时互相等锁。
+	slices.SortFunc(players, func(a, b playerResult) int { return cmp.Compare(a.id, b.id) })
+	if over {
+		t.waitSave()
+		return l.commitResults(code, players, nil, nil)
+	}
+	data, seats, err := t.encodeSave()
+	if err != nil {
+		return err
+	}
+	t.queueWrite(func() error {
+		return l.commitResults(code, players, data, seats)
+	})
+	return nil
+}
+
+// 过关时在同一事务中保存选卡画面与进度。整局结束时改为删除存档并记录最终战绩。
+func (l *Lobby) commitResults(code string, players []playerResult, data json.RawMessage, seats map[int]int) error {
 	tx, err := l.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if over {
-		if err := saves.Delete(tx, "bman", t.Code); err != nil {
-			return err
-		}
+	if data != nil {
+		err = saves.Save(tx, "bman", code, data, seats)
+	} else {
+		err = saves.Delete(tx, "bman", code)
 	}
-	updated := make(map[int]Stats)
+	if err != nil {
+		return err
+	}
 	ended := time.Now().Unix()
-	for _, p := range g.Players {
-		if practice || p.Gone {
-			continue
-		}
-		var change Stats
-		if g.Mode == "story" {
-			change.Cleared, change.Best = g.Cleared, p.Score
-		}
-		if g.Mode == "endless" {
-			change.Endless = g.Cleared
-		}
-		if over {
-			change.Games = 1
-			change.Wins = bonus(g.Mode == "pvp" && g.Winner == p.ID)
-			result := map[string]any{
-				"mode": g.Mode, "solo": g.Solo, "floor": g.Floor, "cleared": g.Cleared, "score": p.Score,
-				"kills": p.Kills, "seconds": g.Elapsed / ticks, "wins": p.Wins, "winner": g.Winner,
-			}
-			if err := saves.Record(tx, "bman", p.ID, ended, result); err != nil {
+	for i, p := range players {
+		if data == nil {
+			if err := saves.Record(tx, "bman", p.id, ended, p.record); err != nil {
 				return err
 			}
 		}
-		updated[p.ID], err = saveStats(tx, p.ID, change)
+		players[i].stats, err = saveStats(tx, p.id, p.stats)
 		if err != nil {
 			return err
 		}
@@ -124,9 +195,9 @@ func (l *Lobby) saveResults(t *table) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	for id, stats := range updated {
-		if c := l.clients[id]; c != nil {
-			c.Send(map[string]any{"type": "stats", "stats": stats})
+	for _, p := range players {
+		if p.client != nil {
+			p.client.Send(map[string]any{"type": "stats", "stats": p.stats})
 		}
 	}
 	return nil

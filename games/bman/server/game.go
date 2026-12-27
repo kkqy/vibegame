@@ -45,6 +45,9 @@ func (g *game) cast(e *enemy, target int) {
 				cells = append(cells, c)
 			}
 		}
+		if g.furnaceMeteors() && len(cells) > 1 {
+			g.aimFurnace(cells)
+		}
 	}
 	g.warn(cells, delay)
 	e.Sequence++
@@ -54,6 +57,29 @@ func (g *game) cast(e *enemy, target int) {
 		if e.HP*2 <= e.MaxHP {
 			e.Attack = g.Now + 88
 		}
+	}
+}
+
+func (g *game) furnaceMeteors() bool {
+	return g.Mode == "story" && g.Floor == 9 || g.Mode == "endless" && g.Floor%len(islands) == 21
+}
+
+// 重甲炉心保留玩家脚下的落点，只借用一颗随机陨石点燃附近的机关。
+func (g *game) aimFurnace(cells []int) {
+	best := -1
+	for c, tile := range g.Grid {
+		if (tile != "!" && tile != "v") || distance(c, cells[0]) > 4 {
+			continue
+		}
+		if slices.Contains(cells, c) {
+			return
+		}
+		if best < 0 || distance(c, cells[0]) < distance(best, cells[0]) {
+			best = c
+		}
+	}
+	if best >= 0 {
+		cells[len(cells)-1] = best
 	}
 }
 
@@ -90,6 +116,10 @@ func nearest(start int, targets []int) int {
 var pace = map[string]int{"slime": 21, "bat": 13, "beetle": 22, "wisp": 19, "ghost": 15, "boss": 18}
 
 func (g *game) monsters() {
+	if g.Tutorial == "dodge" || g.Tutorial == "lights" {
+		// 练习岛的怪物原地等待，碰撞和护盾仍按正式战斗结算。
+		return
+	}
 	var targets []int
 	for _, p := range g.Players {
 		if p.HP > 0 {
@@ -99,12 +129,25 @@ func (g *game) monsters() {
 	if len(targets) == 0 {
 		return
 	}
+	rush := bonus(g.Modifier == "rush")
 	for _, e := range g.Enemies {
 		if e.Frozen > g.Now || e.Until > g.Now || e.Move > g.Now {
 			continue
 		}
 		e.Cell = e.To
 		target := nearest(e.Cell, targets)
+		if e.Kind == "boss" && len(targets) > 1 {
+			// 首领从中央出发时四角等距，同格队员只算一个落点。
+			var tied []int
+			for _, c := range targets {
+				if distance(e.Cell, c) == distance(e.Cell, target) && !slices.Contains(tied, c) {
+					tied = append(tied, c)
+				}
+			}
+			if len(tied) > 1 {
+				target = pick(g, tied)
+			}
+		}
 		if (e.Kind == "boss" || e.Kind == "wisp") && e.Attack <= g.Now {
 			g.cast(e, target)
 			e.Move = g.Now + 15
@@ -137,7 +180,7 @@ func (g *game) monsters() {
 		if g.random() < pursuit {
 			dest = g.chase(e.Cell, target, choices)
 		}
-		e.walk(g.Now, dest, max(8, pace[e.Kind]-g.Floor/4-3*bonus(g.Modifier == "rush")))
+		e.walk(g.Now, dest, max(8-rush, pace[e.Kind]-g.Floor/4-3*rush))
 	}
 }
 
@@ -157,17 +200,52 @@ func (g *game) hazards() {
 		g.NextRing = g.Now + 210
 	}
 	if g.Mode == "endless" && g.Now >= g.NextSky && (g.Modifier == "rain" || g.Floor >= 10) {
+		cross := g.Floor >= 10 && g.Modifier == "rain"
 		var cells []int
 		for _, p := range g.Players {
-			if p.HP > 0 {
-				cells = append(cells, p.at(g.Now))
+			if p.HP == 0 {
+				continue
+			}
+			c := p.at(g.Now)
+			if !cross || !slices.Contains(cells, c) {
+				cells = append(cells, c)
+			}
+			if cross {
+				// 队员的中心即使落在另一个十字里，也要展开自己的四个方向。
+				for _, d := range offsets {
+					if next := c + d; walkable(g.Grid[next]) && !slices.Contains(cells, next) {
+						cells = append(cells, next)
+					}
+				}
 			}
 		}
-		g.warn(cells, 40)
+		g.warn(cells, 40+8*bonus(cross))
 		g.NextSky = g.Now + max(80, 240-5*g.Floor)
 	}
 }
+
+// 决胜时先比剩余生命，再比本回合得分。
+func roundOrder(a, b *player) int {
+	return cmp.Or(b.HP-a.HP, (b.Score-b.BaseScore)-(a.Score-a.BaseScore))
+}
+
 func (g *game) finishStep() {
+	if g.Tutorial != "" {
+		p := g.Players[0]
+		switch {
+		case g.Tutorial == "dodge" && (p.HP == 0 || g.Grid[p.Cell] == "s"):
+			g.Phase = "over"
+		case g.Tutorial == "lights" && (p.HP == 0 || g.Lamps[0].Lit && g.Lamps[1].Lit && len(g.Fires) == 0):
+			g.Phase = "over"
+		case p.HP < p.MaxHP:
+			g.Tutorial, g.Phase = "hit", "over"
+		case g.Tutorial == "driving" && p.Vehicle == "skiff" && g.Grid[p.Cell] == "s":
+			g.Phase = "over"
+		case g.Tutorial == "ride" && len(g.Fires) == 0 && !slices.Contains(g.Grid[:], "+"):
+			g.Tutorial, g.Phase = "done", "over"
+		}
+		return
+	}
 	var alive []*player
 	active := 0
 	for _, p := range g.Players {
@@ -187,9 +265,8 @@ func (g *game) finishStep() {
 			if g.Ring < 5 || g.Now < g.NextRing {
 				return
 			}
-			compare := func(a, b *player) int { return cmp.Or(b.HP-a.HP, (b.Score-b.BaseScore)-(a.Score-a.BaseScore)) }
-			slices.SortFunc(alive, compare)
-			if compare(alive[0], alive[1]) != 0 {
+			slices.SortFunc(alive, roundOrder)
+			if roundOrder(alive[0], alive[1]) != 0 {
 				winner = alive[0]
 			}
 		}
@@ -218,6 +295,22 @@ func (g *game) finishStep() {
 	g.Cleared, g.Phase, g.Until = g.Floor, "draft", g.Now+ticks*25
 	if g.Mode == "story" && g.Floor == 12 {
 		g.Phase = "over"
+	} else {
+		// 先补足归队后坚持到过关的生命，再结算掉落，最后按实际属性挑选遗物。
+		for _, p := range alive {
+			if p.RegroupAt == -1 && p.HP == 1 {
+				p.HP = 2
+			}
+		}
+		g.collectDrops()
+		// 多人闯关先算上捡到的护盾和铃铛的开场护盾，再给仍只有一颗心的队员补给。
+		if g.Mode == "story" && active > 1 {
+			for _, p := range alive {
+				if p.HP == 1 && p.nextShield() == 0 {
+					p.HP = 2
+				}
+			}
+		}
 	}
 	g.emit("clear", alive[0].To, "")
 	for _, p := range g.Players {
@@ -240,7 +333,7 @@ func (g *game) step() {
 	case "draft":
 		if !g.Solo && g.Now >= g.Until {
 			for _, p := range g.Players {
-				g.choose(p, 0)
+				g.choose(p, p.AutoPick)
 			}
 		}
 		return

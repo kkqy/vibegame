@@ -32,6 +32,9 @@ button {
 }
 button:disabled { opacity: .52; cursor: default; }
 button:focus-visible { outline: 3px solid var(--gold); outline-offset: 4px; }
+.gamepad :is(button, input, summary):focus { outline: 3px solid var(--gold); outline-offset: 2px; scroll-margin: 6px; }
+.gamepad .tabs button:focus { outline-offset: -3px; }
+body:not(.gamepad) .pad-key, .gamepad .keyboard-key { display: none; }
 button:not(:disabled):active { transform: translateY(3px) scale(.98); }
 [hidden] { display: none !important; }
 img { display: block; pointer-events: none; }
@@ -75,6 +78,10 @@ body.in-arena #world { display: none; }
 .tile::after, .mode::after, .btn::after {
   inset: 5px; z-index: -1; background: var(--surface); box-shadow: inset 0 -4px var(--dark);
 }
+/* 像素切角会裁去按钮外的焦点线，改用内外两层像素边框标出当前位置。 */
+button:is(.tile,.mode,.btn):is(:focus-visible,.gamepad :focus) {
+  background: var(--mint); --light: var(--ink); outline-offset: -3px; outline-color: var(--mint);
+}
 .tile {
   width: 3.4rem; height: 3.4rem; min-width: 42px; min-height: 42px;
   font-size: 1.36rem; gap: .64rem; --surface: #202951; --light: #7684ba;
@@ -112,6 +119,7 @@ body.in-arena #world { display: none; }
   width: 2rem; height: 2rem; transform: translateY(-50%);
 }
 .mode-row.selected > .pixel { display: block; animation: point .7s ease-in-out infinite alternate; }
+#main:has(.tile:focus-visible,.gamepad .tile:focus) .mode-row.selected > .pixel { display: none; }
 .mode {
   width: 100%; height: 9.8dvh; min-height: 46px; font: 2.06rem/1 var(--display);
   padding-bottom: .32rem; color: var(--cream);
@@ -143,7 +151,7 @@ kbd {
   font: 1.04em/1.35 var(--display); color: var(--cream); min-width: 1.4em; padding: 0 .28em;
   background: #1b2147; border: 1.5px solid #c8d1ed; border-radius: 3px; box-shadow: 0 2px 0 #656583;
 }
-kbd.space { margin-left: .9rem; }
+.key-tips kbd:last-of-type { margin-left: .9rem; }
 @keyframes point { to { transform: translate(.44rem,-50%); } }
 @keyframes float { 50% { transform: translateY(-.38rem); } }
 @keyframes pop { from { transform: scale(.96); opacity: .5; } }
@@ -170,13 +178,14 @@ kbd.space { margin-left: .9rem; }
   .nav { margin-top: 3.3dvh; }
 }
 @media (max-height: 580px) and (orientation: landscape) {
-  .home { top: 4%; width: 94dvh; }
+  .home { top: 4%; width: min(84dvh,55vw); }
   .subtitle { margin: 0; font-size: 3.8dvh; }
-  .nav { width: 50dvh; gap: 2dvh; margin-top: 4dvh; }
+  .nav { width: 50dvh; gap: 2dvh; margin-top: 3dvh; }
   .mode { min-height: 0; height: 13dvh; font-size: 5dvh; }
   .mode::before { inset: 3px; }
   .mode::after { inset: 5px; }
   .tile { height: 36px; min-height: 36px; width: 36px; min-width: 36px; }
+  .tile.account { max-width: calc((100vw - min(84dvh,55vw)) / 2 - 5.5rem); }
   .key-tips { display: none; }
   :root { --pady: 10px; }
 }

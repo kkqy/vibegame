@@ -1,4 +1,5 @@
 import { W, H, floorX, floorY, type Game } from '../shared/world.ts'
+import { tiles } from './sheets.ts'
 
 type Pen = CanvasRenderingContext2D
 
@@ -47,65 +48,98 @@ function random(n: number) {
   return v - Math.floor(v)
 }
 
-// 岸线依相邻陆地转弯。只在格子边缘扰动轮廓，落脚点和通路仍与判定一致。
+const width = W * 16, height = H * 16
+
+// 岸线采样和纹理明暗只取决于像素坐标。菜单每帧准备一行地块，直接续玩时补完剩下的行。
+const count = width * height
+const texture = {
+  cell: new Int16Array(count), neighborX: new Int16Array(count), neighborY: new Int16Array(count),
+  deep: new Uint8Array(count), land: new Uint8Array(count), water: new Uint8Array(count),
+}
+let rows = 0
+function prepare(end: number) {
+  const { cell, neighborX, neighborY, deep, land, water } = texture
+  for (let y = rows; y < end; y++) for (let x = 0; x < width; x++) {
+    const at = y * width + x
+    const u = x + .5 + Math.sin(y * .35 + x * .23) * .73 + Math.sin(y * .73) * .51
+    const v = y + .5 + Math.sin(x * .31 + y * .15) * .78 + Math.cos(x * .92) * .43
+    const i = Math.floor(v / 16) * W + Math.floor(u / 16)
+    const ox = u % 16 - 8, oy = v % 16 - 8
+    const corner = (Math.abs(ox) - 2) ** 2 + (Math.abs(oy) - 2) ** 2 > 35
+    cell[at] = i
+    neighborX[at] = corner ? i + Math.sign(ox) : i
+    neighborY[at] = corner ? i + Math.sign(oy) * W : i
+    const light = Math.sin(.067 * x + .095 * y + Math.cos(.13 * y)) +
+      Math.cos(.15 * x - .12 * y + Math.sin(.12 * x + .3 * y)) +
+      Math.sin(.37 * y + .18 * x + Math.cos(.31 * x))
+    const ripple = Math.sin(x * .21 + y * .69) + Math.cos(x * .13 - y * 1.37)
+    const wave = Math.cos(y * .68 + Math.sin(x * .47 + y * .55) * .75)
+    deep[at] = Math.round(2 + light * .54 + ripple * .38)
+    land[at] = Math.round(2.6 + light * .62 + ripple * .23)
+    water[at] = Math.round(1.65 + wave * .6 + light * .23)
+  }
+  rows = end
+}
+requestAnimationFrame(function warm() {
+  if (rows < height) prepare(rows + 16)
+  if (rows < height) requestAnimationFrame(warm)
+})
+
+const surface = document.createElement('canvas')
+surface.width = width
+surface.height = height
+const shore = surface.getContext('2d')!
+const pixels = shore.createImageData(width, height)
 function coastline(c: Pen, g: Game) {
-  const { land, bank, water, deep } = palettes[g.chapter]
-  const width = W * 16, height = H * 16
+  const colors = palettes[g.chapter]
+  const rgb = (value: string) => parseInt(value.slice(1), 16)
+  const land = colors.land.map(rgb), bank = colors.bank.map(rgb), water = colors.water.map(rgb), deep = colors.deep.map(rgb)
+  if (rows < height) prepare(height)
   const grid = g.grid.map((k, i) => {
     if (k === '_') return 0
     if (k === '=') return [-1, 1, -W, W].some(d => g.grid[i + d] === '~') ? 1 : 0
     return k === '~' ? 1 : 2
   })
   const map = new Uint8Array(width * height)
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const u = x + .5 + Math.sin(y * .35 + x * .23) * .73 + Math.sin(y * .73) * .51
-    const v = y + .5 + Math.sin(x * .31 + y * .15) * .78 + Math.cos(x * .92) * .43
-    const i = Math.floor(v / 16) * W + Math.floor(u / 16)
-    const ox = u % 16 - 8, oy = v % 16 - 8
-    const a = grid[i + Math.sign(ox)], b = grid[i + Math.sign(oy) * W]
-    const corner = a === b && a !== grid[i] && (Math.abs(ox) - 2) ** 2 + (Math.abs(oy) - 2) ** 2 > 35
-    map[y * width + x] = corner ? a : grid[i]
+  for (let i = 0; i < map.length; i++) {
+    const a = grid[texture.neighborX[i]], b = grid[texture.neighborY[i]]
+    map[i] = a === b ? a : grid[texture.cell[i]]
   }
   const lava = g.chapter === 2
-  // 地表每两像素采样一次，相邻同色段一并落笔。朝南的崖壁投影到水面或云海。
+  // 地表每两像素采样一次，整张底图一次绘制。朝南的崖壁投影到水面或云海。
   for (let y = 0; y < height; y++) {
-    let previous = '', start = 0
     for (let x = 0; x < width; x++) {
       const i = y * width + x, k = map[i]
-      const light = Math.sin(.067 * x + .095 * y + Math.cos(.13 * y)) +
-        Math.cos(.15 * x - .12 * y + Math.sin(.12 * x + .3 * y)) +
-        Math.sin(.37 * y + .18 * x + Math.cos(.31 * x))
-      const ripple = Math.sin(x * .21 + y * .69) + Math.cos(x * .13 - y * 1.37)
-      const hue = Math.round(2 + light * .54 + ripple * .38)
-      let color = deep[hue]
+      let color = deep[texture.deep[i]]
       if (k === 2) {
-        color = land[Math.round(2.6 + light * .62 + ripple * .23)]
+        color = land[texture.land[i]]
         if (map[i + width] !== 2 || map[i + 1] !== 2) color = bank[1]
         else if (map[i - width] !== 2 || map[i - 1] !== 2) color = bank[0]
         else if (map[i + width * 2] !== 2) color = land[4]
       } else {
-        const wave = Math.cos(y * .68 + Math.sin(x * .47 + y * .55) * .75)
         const edge = map[i + 1] === 2 || map[i - 1] === 2 || map[i + width] === 2
         const cliff = k === 1 ? 2 : 6
-        if (k === 1) color = water[Math.round(1.65 + wave * .6 + light * .23)]
+        if (k === 1) color = water[texture.water[i]]
         if (map[i - width] === 2) color = bank[1]
         else if (map[i - width * cliff] === 2 && map[i - width * 2] === 2) {
           color = bank[Math.sin(x * .89) + Math.cos(x * 2.8) > .35 ? 3 : 2]
         } else if (map[i - width * 3] === 2) color = bank[3]
         else if (map[i - width * (cliff + 1)] === 2) color = bank[4]
-        else if (edge) color = k === 1 ? water[4] : lava ? '#ffbb51' : g.chapter === 3 ? '#9681d6' : '#4bb4c8'
+        else if (edge) color = k === 1 ? water[4] : lava ? 0xffbb51 : g.chapter === 3 ? 0x9681d6 : 0x4bb4c8
         else if (map[i - width * (cliff + 2)] === 2) color = k === 1 ? water[0] : deep[0]
         else if (!k && map[i - width] === 1) color = water[3]
         else if (!k && map[i - width * 4] === 1) color = water[0]
       }
-      if (color !== previous) {
-        if (previous) rect(c, start * 2, y * 2, (x - start) * 2, 2, previous)
-        previous = color
-        start = x
-      }
+      pixels.data[4 * i] = color >>> 16
+      pixels.data[4 * i + 1] = color >>> 8 & 255
+      pixels.data[4 * i + 2] = color & 255
+      pixels.data[4 * i + 3] = 255
     }
-    rect(c, start * 2, y * 2, (width - start) * 2, 2, previous)
   }
+  shore.putImageData(pixels, 0, 0)
+  c.imageSmoothingEnabled = false
+  c.drawImage(surface, 0, 0, width * 2, height * 2)
+  c.imageSmoothingEnabled = true
 }
 
 function flowers(c: Pen, x: number, y: number, color: string) {
@@ -333,9 +367,6 @@ export function landIcon(c: Pen, kind: string) {
   else emblem(c, 16, 16, kind)
 }
 
-export const tiles = new Image()
-tiles.src = '/bman/art/tiles.webp'
-
 export function landscape(c: Pen, g: Game) {
   const { chapter, grid } = g
   c.imageSmoothingQuality = 'high'
@@ -349,12 +380,29 @@ export function landscape(c: Pen, g: Game) {
   }
 }
 
+// 树冠和草叶由数百笔像素组成，拆箱时复用相同格子的图案。阴影仍按原顺序叠加。
+const props = new Map<string, HTMLCanvasElement>()
+function stamp(c: Pen, x: number, y: number, key: string, draw: (pen: Pen) => void) {
+  let image = props.get(key)
+  if (!image) {
+    image = document.createElement('canvas')
+    image.width = image.height = 48
+    const pen = image.getContext('2d', { willReadFrequently: true })!
+    pen.translate(24, 24)
+    draw(pen)
+    props.set(key, image)
+  }
+  c.imageSmoothingEnabled = false
+  c.drawImage(image, x - 24, y - 24)
+  c.imageSmoothingEnabled = true
+}
+
 export function objects(c: Pen, g: Game) {
   const { chapter, grid } = g
   c.imageSmoothingQuality = 'high'
   for (const [i, k] of grid.entries()) {
     const x = floorX(i) * 32 + 16, y = floorY(i) * 32 + 16
-    if (k === 'g') grass(c, x, y, i)
+    if (k === 'g') stamp(c, x, y, 'grass' + i, pen => grass(pen, 0, 0, i))
     if (k === 'v') emblem(c, x, y, 'vent')
     if (k !== '#' && k !== '+' && k !== '!') continue
     oval(c, x + 1, y + 10, 17, 7, '#1c163f42')
@@ -364,14 +412,14 @@ export function objects(c: Pen, g: Game) {
       continue
     }
     if (k === '#' && random(i + chapter * 47) > .47) {
-      if (chapter === 0) tree(c, x, y, i)
-      else if (chapter === 1 || (chapter === 3 && i % 2)) pillar(c, x, y, chapter)
-      else crystal(c, x, y, chapter === 3)
+      if (chapter === 0) stamp(c, x, y, 'tree' + i, pen => tree(pen, 0, 0, i))
+      else if (chapter === 1 || (chapter === 3 && i % 2)) stamp(c, x, y, 'pillar' + chapter, pen => pillar(pen, 0, 0, chapter))
+      else stamp(c, x, y, 'crystal' + chapter, pen => crystal(pen, 0, 0, chapter === 3))
       continue
     }
     const tile = k === '+' ? 3 : random(i + 7) > .58 ? 2 : 0
     const size = k === '+' ? 29 : 34
-    c.drawImage(tiles, [29, 337, 635, 946][tile], [24, 316, 619, 929][chapter], 281, 293,
+    c.drawImage(tiles.source, [29, 337, 635, 946][tile], [24, 316, 619, 929][chapter], 281, 293,
       x - Math.floor(size / 2), y - Math.floor(size / 2) - 2, size, size + 2)
   }
 }

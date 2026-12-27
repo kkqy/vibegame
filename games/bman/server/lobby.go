@@ -21,21 +21,29 @@ type seat struct {
 	Ready  bool `json:"ready"`
 }
 type listing struct {
-	Code    string `json:"code"`
-	Title   string `json:"title"`
-	Mode    string `json:"mode"`
-	Locked  bool   `json:"locked"`
-	Count   int    `json:"count"`
-	Playing bool   `json:"playing"`
+	Code     string `json:"code"`
+	Title    string `json:"title"`
+	Mode     string `json:"mode"`
+	Locked   bool   `json:"locked"`
+	Count    int    `json:"count"`
+	Playing  bool   `json:"playing"`
+	Bots     int    `json:"bots,omitzero"`
+	BotLevel int    `json:"botLevel,omitzero"`
+	Arena    int    `json:"arena,omitzero"` // 0 随机，1 至 4 为房主选的首张地图。
 }
 type table struct {
 	listing
-	Host     int     `json:"host"`
-	Seats    []*seat `json:"seats"`
-	Solo     bool    `json:"solo"`
-	Paused   bool    `json:"paused"`
-	password string
-	game     *game
+	Host             int     `json:"host"`
+	Seats            []*seat `json:"seats"`
+	Solo             bool    `json:"solo"`
+	Paused           bool    `json:"paused"`
+	WaitingForPlayer bool    `json:"waitingForPlayer,omitzero"`
+	StartChapter     int     `json:"startChapter,omitzero"`
+	MaxChapter       int     `json:"maxChapter,omitzero"`
+	password         string
+	game             *game
+	previous         *frameBase
+	saving           <-chan struct{}
 }
 
 func (t *table) seat(id int) *seat {
@@ -55,16 +63,50 @@ func (t *table) freeCat(preferred int) int {
 	return -1
 }
 
+func (t *table) chooseChapter(chapter int) {
+	if chapter == t.StartChapter {
+		return
+	}
+	t.StartChapter = chapter
+	for _, s := range t.Seats[1:] {
+		s.Ready = false
+	}
+}
+
+// 只在闯关队伍变化或结算返回时查询。没有战绩的新玩家只解锁了第一章。
+func (l *Lobby) sharedChapters(t *table) {
+	if t.Mode != "story" {
+		t.StartChapter, t.MaxChapter = 0, 0
+		return
+	}
+	ids := make([]int, len(t.Seats))
+	for i, s := range t.Seats {
+		ids[i] = s.ID
+	}
+	var cleared int
+	if err := l.db.QueryRow(`SELECT min(coalesce(cleared,0))
+		FROM unnest($1::integer[]) AS team(uid) LEFT JOIN bman_stats USING(uid)`, ids).Scan(&cleared); err != nil {
+		log.Print("读取小队闯关进度失败 ", err)
+	}
+	t.MaxChapter = min(3, cleared/3)
+	t.chooseChapter(min(t.StartChapter, t.MaxChapter))
+}
+
 type Lobby struct {
 	db      *sql.DB
 	tables  map[string]*table
 	playing map[int]*table
 	clients map[int]*realtime.Client
 	absent  map[int]time.Time
+	exiting map[*realtime.Client]<-chan error
 }
 
 func New(db *sql.DB) *Lobby {
-	return &Lobby{db: db, tables: map[string]*table{}, playing: map[int]*table{}, clients: map[int]*realtime.Client{}, absent: map[int]time.Time{}}
+	return &Lobby{
+		db: db, tables: map[string]*table{}, playing: map[int]*table{},
+		clients: map[int]*realtime.Client{}, absent: map[int]time.Time{},
+		exiting: map[*realtime.Client]<-chan error{},
+	}
 }
 func (l *Lobby) broadcast(t *table, msg any) {
 	data := realtime.JSON(msg)
@@ -74,8 +116,15 @@ func (l *Lobby) broadcast(t *table, msg any) {
 		}
 	}
 }
+
 func (l *Lobby) announce(t *table) {
 	t.Host, t.Count, t.Playing = t.Seats[0].ID, len(t.Seats), t.game != nil
+	t.Bots = 0
+	for _, s := range t.Seats {
+		if s.Bot {
+			t.Bots++
+		}
+	}
 	l.broadcast(t, map[string]any{"type": "room", "room": t})
 }
 func (l *Lobby) listings(target *realtime.Client) {
@@ -108,23 +157,30 @@ func (l *Lobby) Connect(c *realtime.Client) {
 	}
 }
 
-// 全体真人离开后暂停，多人回来时等人到齐，或由已归队玩家选择先继续。
+// 合作战斗中只剩观战者在线时，等能操作的队友归队。全灭时仍要走完结算。
 func (t *table) syncPause() {
 	if !t.active() {
 		return
 	}
 	online, humans := 0, 0
+	fighting := !t.Solo && t.game.Mode != "pvp" && (t.game.Phase == "play" || t.game.Phase == "count")
+	alive, canPlay := false, false
 	for _, s := range t.Seats {
 		if !s.Bot {
 			humans++
 			if s.Online {
 				online++
 			}
+			if fighting && t.game.player(s.ID).HP > 0 {
+				alive = true
+				canPlay = canPlay || s.Online
+			}
 		}
 	}
-	if online == 0 {
+	t.WaitingForPlayer = online > 0 && alive && !canPlay
+	if online == 0 || t.WaitingForPlayer {
 		t.Paused = true
-	} else if online == humans && (!t.Solo || t.game.Phase == "draft") {
+	} else if online == humans && (!t.Solo || t.game.Phase == "draft") || fighting && !alive {
 		t.Paused = false
 	}
 }
@@ -135,13 +191,50 @@ func (l *Lobby) rejoin(t *table, c *realtime.Client) {
 	t.syncPause()
 	l.announce(t)
 	if t.game != nil {
+		// 重连者拿到的当前状态可能介于两次广播之间，下一帧全员重新对齐。
+		t.previous = nil
 		c.Send(map[string]any{"type": "game", "state": t.game})
 	}
 }
 
+// 选离在线队友最近的安全陆地，避开传送门、载具、敌人和爆风。
+func (t *table) regroupCell() int {
+	g := t.game
+	var allies []int
+	for _, s := range t.Seats {
+		if p := g.player(s.ID); s.Online && p.HP > 0 {
+			allies = append(allies, p.at(g.Now))
+		}
+	}
+	if len(allies) == 0 {
+		return -1
+	}
+	best, closest := -1, width+height
+	for c := range g.Grid {
+		d := distance(c, nearest(c, allies))
+		if d == 0 || d >= closest || !g.canEnter(c) || g.burning(c) || slices.Contains(g.Gates, c) ||
+			slices.ContainsFunc(g.Vehicles, func(v drop) bool { return v.Cell == c }) ||
+			slices.ContainsFunc(g.Warnings, func(w warning) bool { return slices.Contains(w.Cells, c) }) ||
+			slices.ContainsFunc(g.Enemies, func(e *enemy) bool {
+				return distance(c, e.at(g.Now)) <= 1 || distance(c, e.To) <= 1
+			}) {
+			continue
+		}
+		best, closest = c, d
+	}
+	return best
+}
+
 func (l *Lobby) Disconnect(c *realtime.Client) {
+	if result := l.exiting[c]; result != nil {
+		l.confirmExit(c, <-result)
+	}
 	delete(l.clients, c.ID)
 	if t := l.playing[c.ID]; t != nil {
+		if t.game != nil && t.game.Tutorial != "" {
+			l.leave(c.ID)
+			return
+		}
 		l.offline(t, c.ID)
 		if t.active() {
 			l.autosave(t)
@@ -154,6 +247,7 @@ func (l *Lobby) Disconnect(c *realtime.Client) {
 func (l *Lobby) offline(t *table, id int) {
 	t.seat(id).Online = false
 	if t.game != nil {
+		t.game.Speed = 0
 		t.game.player(id).resetInput()
 		t.syncPause()
 	}
@@ -171,6 +265,7 @@ func (l *Lobby) leave(id int) {
 	if len(t.Seats) == 0 || t.Seats[0].Bot {
 		delete(l.tables, t.Code)
 		if t.active() {
+			t.waitSave()
 			if err := saves.Delete(l.db, "bman", t.Code); err != nil {
 				log.Print("删除爆弹喵队存档失败 ", err)
 			}
@@ -179,12 +274,15 @@ func (l *Lobby) leave(id int) {
 		if g := t.game; t.active() {
 			p := g.player(id)
 			p.resetInput()
-			p.Gone, p.HP = true, 0
+			p.Gone, p.HP, p.RegroupAt = true, 0, 0
 			p.stand(p.at(g.Now))
 			g.advanceDraft()
 			t.syncPause()
 		}
 		t.Seats[0].Ready = true
+		if t.game == nil {
+			l.sharedChapters(t)
+		}
 		l.announce(t)
 		if t.active() {
 			l.autosave(t)
@@ -196,11 +294,14 @@ func (l *Lobby) leave(id int) {
 	}
 	l.listings(nil)
 }
-func (l *Lobby) begin(t *table, floor int) {
-	t.game = newGame(t.Mode, t.Seats, rand.Uint32(), floor, t.Solo)
+func (l *Lobby) begin(t *table, start int) {
+	if t.Mode == "pvp" {
+		start = t.Arena
+	}
+	t.game = newGame(t.Mode, t.Seats, rand.Uint32(), start, t.Solo)
 	l.announce(t)
 	l.autosave(t)
-	l.broadcast(t, map[string]any{"type": "game", "state": t.game})
+	l.broadcast(t, t.gameFrame())
 	l.listings(nil)
 }
 
@@ -214,7 +315,7 @@ var modes = []string{"story", "endless", "pvp"}
 
 func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 	var r request
-	if binary || json.Unmarshal(data, &r) != nil {
+	if binary || l.exiting[c] != nil || json.Unmarshal(data, &r) != nil {
 		return
 	}
 	id := c.ID
@@ -227,6 +328,24 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 	case "list":
 		l.listings(c)
 		return
+	case "matches":
+		l.matches(c)
+		return
+	case "stats":
+		// 队友可能在断线期间过关。等本房的过关存档写完，再把账号成绩发到新连接。
+		refresh := func() error {
+			stats, err := l.stats(id)
+			if err == nil {
+				c.Send(map[string]any{"type": "stats", "stats": stats})
+			}
+			return err
+		}
+		if t != nil && t.active() {
+			t.queueWrite(refresh)
+		} else if err := refresh(); err != nil {
+			log.Print("读取爆弹喵队战绩失败 ", err)
+		}
+		return
 	case "rejoin":
 		saved := l.tables[r.Code]
 		if t != nil || saved == nil || !saved.active() || saved.seat(id) == nil {
@@ -236,11 +355,12 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 		}
 		l.rejoin(saved, c)
 		return
-	case "create", "solo", "join":
+	case "create", "solo", "join", "tutorial", "driving", "dodge", "lights":
 		if t != nil {
 			fail("请先离开当前房间")
 			return
 		}
+		training := r.Op == "tutorial" || r.Op == "driving" || r.Op == "dodge" || r.Op == "lights"
 		if r.Op == "join" {
 			t = l.tables[r.Code]
 			switch {
@@ -258,12 +378,15 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 				return
 			}
 		} else {
+			if training {
+				r.Mode = "story"
+			}
 			if !slices.Contains(modes, r.Mode) {
 				fail("请选择游戏模式")
 				return
 			}
-			solo := r.Op == "solo"
-			if solo {
+			solo := r.Op == "solo" || training
+			if r.Op == "solo" {
 				stats, err := l.stats(id)
 				if err != nil {
 					log.Print("读取闯关进度失败 ", err)
@@ -285,18 +408,19 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 			t = &table{listing: listing{Code: code, Title: cmp.Or(strings.TrimSpace(r.Title), c.Name+"的小队"), Mode: r.Mode, Locked: r.Password != ""}, password: r.Password, Solo: solo}
 			l.tables[code] = t
 		}
-		n := 0
-		for _, s := range t.Seats {
-			if !s.Bot {
-				n++
-			}
-		}
+		// 陪练始终排在真人后面，新加入的伙伴插到第一名陪练之前。
+		n := len(t.Seats) - t.Bots
 		s := &seat{member: member{ID: id, Name: c.Name, Cat: t.freeCat(r.Cat)}, Online: true, Ready: n == 0}
 		t.Seats = slices.Insert(t.Seats, n, s)
 		l.playing[id] = t
-		if t.Solo {
+		if training {
+			t.game = newGame(r.Op, t.Seats, 0, 1, true)
+			l.announce(t)
+			l.broadcast(t, t.gameFrame())
+		} else if t.Solo {
 			l.begin(t, r.Floor)
 		} else {
+			l.sharedChapters(t)
 			l.announce(t)
 			l.listings(nil)
 		}
@@ -319,18 +443,10 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 			if !t.active() {
 				return
 			}
-			if err := l.checkpoint(t); err != nil {
-				log.Print("保存爆弹喵队对局失败 ", err)
-				fail("暂时无法保存，请稍后重试")
-				return
-			}
-			delete(l.playing, id)
 			l.offline(t, id)
-			c.Send(map[string]string{"type": "saved"})
-			l.matches(c)
-			l.listings(nil)
+			l.exiting[c] = l.queueSave(t)
 		case "continue":
-			if !t.Solo && t.Paused {
+			if !t.Solo && t.Paused && !t.WaitingForPlayer {
 				t.Paused = false
 				l.announce(t)
 			}
@@ -338,23 +454,70 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 			if !t.Paused && r.Dir >= -1 && r.Dir < 4 && g.input(p, r.Dir, r.Action) {
 				p.Ack, p.AckTick = r.Seq, g.Now
 			}
+		case "signal":
+			// 合作时倒下的队友也能指路。标记只发给当前在场的人，不写入存档。
+			if t.Solo || t.Paused || g.Mode == "pvp" || g.Phase != "play" {
+				return
+			}
+			cell := r.Index
+			if cell == -1 {
+				cell = p.at(g.Now)
+			}
+			if cell >= 0 && cell < len(g.Grid) && g.Grid[cell] != "_" {
+				l.broadcast(t, map[string]any{"type": "signal", "cat": p.Cat, "cell": cell, "until": g.Now + 2*ticks})
+			}
+		case "speed":
+			// 放弃的真人也保留在开局名单里，不能把多人对战变成单人陪练赛。
+			if g.Mode != "pvp" || g.Phase != "play" || t.Paused || !s.Online || p.HP > 0 ||
+				len(g.Players) < 3 || slices.ContainsFunc(g.Players, func(q *player) bool { return q != p && !q.Bot }) {
+				return
+			}
+			switch r.Index {
+			case 4:
+				g.Speed = 4
+			case 1:
+				g.Speed = 0
+			}
+		case "regroup":
+			if t.Solo || g.Mode == "pvp" || g.Phase != "play" || t.Paused || !s.Online ||
+				p.Gone || p.HP > 0 || p.RegroupAt <= 0 || g.Now < p.RegroupAt {
+				return
+			}
+			cell := t.regroupCell()
+			if cell < 0 {
+				fail("附近没有安全的位置，请稍后再试")
+				return
+			}
+			p.stand(cell)
+			p.resetInput()
+			p.HP, p.Inv, p.RegroupAt = 2, g.Now+ticks, -1
+			p.DownCause, p.Killer = "", 0
+			g.emit("revive", cell, "已归队")
+			l.autosave(t)
 		case "choose":
-			if !t.Paused && g.Phase == "draft" {
-				g.choose(p, r.Index)
-				l.autosave(t)
+			if !t.Paused && g.choose(p, r.Index) {
+				l.queueSave(t)
 			}
 		case "pause":
 			if t.Solo && (g.Phase == "play" || g.Phase == "count") {
 				t.Paused = !t.Paused
 				p.Dir, p.Queued = -1, -1
 				l.announce(t)
-				if t.Paused {
-					l.autosave(t)
+				if t.Paused && t.active() {
+					l.queueSave(t)
 				}
 			}
 		case "back":
 			if g.Phase == "over" && host && !t.Solo {
 				t.game = nil
+				t.previous = nil
+				if g.Mode == "story" {
+					t.StartChapter = g.Chapter
+					if g.Cleared == 12 {
+						t.StartChapter = 0
+					}
+					l.sharedChapters(t)
+				}
 				for i, v := range t.Seats {
 					v.Ready = i == 0 || v.Bot
 				}
@@ -365,6 +528,22 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 		return
 	}
 	switch r.Op {
+	case "startChapter":
+		if !host || t.Mode != "story" || r.Index < 0 || r.Index > t.MaxChapter {
+			return
+		}
+		t.chooseChapter(r.Index)
+	case "arena":
+		if !host || t.Mode != "pvp" || r.Index < 0 || r.Index > len(arenas) {
+			return
+		}
+		t.Arena = r.Index
+	case "botLevel":
+		if !host || t.Mode != "pvp" || r.Index < -1 || r.Index > 1 ||
+			!slices.ContainsFunc(t.Seats, func(s *seat) bool { return s.Bot }) {
+			return
+		}
+		t.BotLevel = r.Index
 	case "bot":
 		if !host || t.Mode != "pvp" {
 			return
@@ -397,7 +576,7 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 			fail("请等所有玩家准备好")
 			return
 		}
-		l.begin(t, 1)
+		l.begin(t, 1+3*t.StartChapter)
 		return
 	case "cat":
 		if t.freeCat(r.Index) != r.Index || r.Index < 0 {
@@ -410,7 +589,9 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 			return
 		}
 		t.Mode = r.Mode
+		t.BotLevel, t.Arena = 0, 0
 		t.Seats = slices.DeleteFunc(t.Seats, func(s *seat) bool { return s.Bot })
+		l.sharedChapters(t)
 		for i, v := range t.Seats {
 			v.Ready = i == 0
 		}
@@ -418,12 +599,18 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 		return
 	}
 	l.announce(t)
-	if r.Op == "bot" || r.Op == "mode" {
+	if r.Op == "bot" || r.Op == "botLevel" || r.Op == "mode" || r.Op == "arena" {
 		l.listings(nil)
 	}
 }
 
+// 快进时每个实际时钟推进四帧。整秒存档和完整画面仍按实际时钟发送。
+func (g *game) realTick() int {
+	return g.Now / max(1, g.Speed)
+}
+
 func (l *Lobby) Tick(now time.Time) {
+	l.checkExits()
 	for id, deadline := range l.absent {
 		if now.After(deadline) {
 			l.leave(id)
@@ -435,15 +622,29 @@ func (l *Lobby) Tick(now time.Time) {
 			continue
 		}
 		before := g.Phase
-		if g.Mode == "pvp" {
-			g.practice()
+		for range max(1, g.Speed) {
+			if g.Mode == "pvp" {
+				g.practice(t.BotLevel)
+			}
+			g.step()
+			if g.Phase != "play" {
+				g.Speed = 0
+				break
+			}
 		}
-		g.step()
-		if before != g.Phase && (g.Phase == "draft" || g.Phase == "over") {
+		if !g.Solo && g.Mode != "pvp" && g.Phase == "play" {
+			t.syncPause()
+			if t.Paused {
+				l.announce(t)
+			}
+		}
+		if g.Tutorial == "" && before != g.Phase && (g.Phase == "draft" || g.Phase == "over") {
 			if err := l.saveResults(t); err != nil {
 				log.Print("保存爆弹喵队战绩失败 ", err)
 			}
 			if g.Phase == "over" {
+				// 结算已经等完本房的存档，先确认离开，再释放已下线的席位。
+				l.checkExits()
 				// 已保存离开的队员可能在玩其他局，结算后释放他们在本房间的席位。
 				t.Seats = slices.DeleteFunc(t.Seats, func(s *seat) bool {
 					if s.Bot || s.Online {
@@ -460,16 +661,17 @@ func (l *Lobby) Tick(now time.Time) {
 				l.announce(t)
 				l.listings(nil)
 			}
+		} else if t.active() {
+			// 倒计时自然结束时没有新的选择或结算，和战斗中的例行存档一样在后台写入。
+			started := before == "count" && g.Phase == "play"
+			if t.Paused || before != g.Phase && !started {
+				l.autosave(t)
+			} else if started || g.realTick()%ticks == 0 {
+				l.periodicSave(t)
+			}
 		}
-		if t.active() && (g.Now%ticks == 0 || before != g.Phase) {
-			l.autosave(t)
-		}
-		stride := 2
-		if g.Phase == "draft" {
-			stride = 6
-		}
-		if g.Now%stride == 0 || before != g.Phase {
-			l.broadcast(t, map[string]any{"type": "game", "state": g})
+		if before != g.Phase || t.Paused || t.frameDue() {
+			l.broadcast(t, t.gameFrame())
 		}
 	}
 }

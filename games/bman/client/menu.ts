@@ -2,11 +2,18 @@ import { icon } from './art.ts'
 import { prefs } from './sound.ts'
 import type { Profile } from '../shared/protocol.ts'
 
+export function clock(seconds: number) {
+  return Math.floor(seconds / 60).toString().padStart(2,'0') + ':' + Math.floor(seconds % 60).toString().padStart(2,'0')
+}
+
 export function escape(value: string) {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 export function tile(action: string, image: string, label: string, show = false, extra = '') {
   return `<button type="button" class="tile ${show ? 'wide' : ''} ${extra}" data-do="${action}" aria-label="${label}" title="${label}">${icon(image)}${show ? '<span class="name">' + label + '</span>' : ''}</button>`
+}
+export function keycap(key: string, pad: string) {
+  return `<kbd><span class="keyboard-key">${key}</span><span class="pad-key">${pad}</span></kbd>`
 }
 export function controls() {
   return `<div class="group">${tile('sound', prefs.mute ? 'mute' : 'sound', prefs.mute ? '打开声音' : '关闭声音')}${tile('settings', 'gear', '设置')}${document.fullscreenEnabled ? tile('full', document.fullscreenElement ? 'leaveFull' : 'fullscreen', document.fullscreenElement ? '退出全屏' : '全屏') : ''}</div>`
@@ -28,7 +35,7 @@ export function home(profile: Profile, cat: number, saved: boolean) {
     </div>
     <div class="footbar">
       ${tile('guide', 'book', '冒险手册', true)}
-      ${saved ? tile('matches', 'paw', '继续游戏', true, 'saved') : '<div class="key-tips"><kbd>↑</kbd><kbd>↓</kbd> 选择<kbd class="space">Enter</kbd> 确认</div>'}
+      ${saved ? tile('matches', 'paw', '继续游戏', true, 'saved') : `<div class="key-tips"><kbd>↑</kbd><kbd>↓</kbd> 选择${keycap('Enter', 'A')} 确认</div>`}
       ${tile('rank', 'cup', '排行榜', true)}
     </div>`
 }

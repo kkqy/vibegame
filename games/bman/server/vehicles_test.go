@@ -5,6 +5,59 @@ import (
 	"testing"
 )
 
+func TestArenaOpeningDash(t *testing.T) {
+	seats := []*seat{{member: member{ID: 1}}, {member: member{ID: 2}}, {member: member{ID: 3}}, {member: member{ID: 4}}}
+	g := newGame("pvp", seats, 1, 1, false)
+	for round := 1; round <= len(arenas); round++ {
+		for _, seed := range []uint32{1, 1024} {
+			g.Round, g.RNG = round, seed
+			g.startFloor()
+			g.Now, g.Phase = g.Started, "play"
+			// 四个出生点都先按闪避，再沿默认朝向走一步，应同时拾到首车。
+			for _, p := range g.Players {
+				start := p.Cell
+				g.input(p, -1, "dash")
+				if distance(start, p.Cell) != 2 || p.Vehicle != "" {
+					t.Fatalf("第 %d 场玩家 %d 开局闪避未走两格", round, p.ID)
+				}
+				g.input(p, p.Face, "")
+			}
+			for range 5 {
+				g.step()
+			}
+			for _, p := range g.Players {
+				if p.Vehicle == "" || p.Dash != g.Started+5*ticks {
+					t.Fatalf("第 %d 场玩家 %d 未拾到车或丢失冷却", round, p.ID)
+				}
+			}
+		}
+	}
+	g.startFloor()
+	g.Now, g.Phase = g.Started, "play"
+	p := g.Players[0]
+	dir := 3 - p.Face // 左上角的另一条路
+	g.input(p, dir, "dash")
+	if p.Cell != corners[0]+2*offsets[dir] {
+		t.Fatal("同时给出的方向应优先于出生朝向")
+	}
+}
+
+func TestContestedVehicleExchange(t *testing.T) {
+	g := newGame("pvp", []*seat{{member: member{ID: 1}}, {member: member{ID: 2}}, {member: member{ID: 3}}}, 1, 1, false)
+	g.Now, g.Phase = g.Started, "play"
+	a, b, c := g.Players[0], g.Players[1], g.Players[2]
+	b.stand(a.Cell)
+	c.stand(a.Cell)
+	a.Vehicle, b.Vehicle = "drill", "skiff"
+	g.Vehicles = []drop{{a.Cell, "bike"}}
+	rng := g.RNG
+	g.input(b, -1, "ride")
+	g.collect()
+	if a.Vehicle != "drill" || b.Vehicle != "bike" || c.Vehicle != "skiff" || len(g.Vehicles) != 0 || g.RNG != rng {
+		t.Fatal("主动换乘按指令执行，原车只有一名步行玩家能捡，不抽签")
+	}
+}
+
 func TestCollectAndExchangeVehicles(t *testing.T) {
 	g := newGame("story", []*seat{{member: member{ID: 1}}, {member: member{ID: 2}}}, 1, 1, false)
 	a, b := g.Players[0], g.Players[1]
@@ -14,7 +67,7 @@ func TestCollectAndExchangeVehicles(t *testing.T) {
 	a.Cards = []string{"magnet"}
 	a.stand(c - 1)
 	g.input(a, -1, "ride")
-	g.collect(a, a.Cell)
+	g.collect()
 	if a.Vehicle != "" || b.Vehicle != "" || len(g.Vehicles) != 2 {
 		t.Fatal("开局、隔格操作或磁铁都不能凭空获得载具")
 	}
@@ -25,7 +78,7 @@ func TestCollectAndExchangeVehicles(t *testing.T) {
 		t.Fatal("同一辆载具只能被一名玩家收走")
 	}
 	a.stand(c + 1)
-	g.collect(a, a.Cell)
+	g.collect()
 	if a.Vehicle != "bike" {
 		t.Fatal("驾驶时路过其他载具不应自动换车")
 	}
@@ -59,7 +112,7 @@ func TestDrillChangesPendingBlast(t *testing.T) {
 	if slices.Contains(g.Bombs[0].Cells, c) {
 		t.Fatal("完整的木箱应能挡住爆风")
 	}
-	g.collect(p, c)
+	g.collect()
 	g.input(p, 1, "dash")
 	if p.Cell != c+1 || g.Grid[c+1] != "." || p.Dash != g.Now+6*ticks {
 		t.Fatal("钻头车应在第一个木箱处破箱停止")
@@ -86,7 +139,7 @@ func TestVehiclesCrossTerrain(t *testing.T) {
 		t.Fatal("步行不得过河")
 	}
 	g.Vehicles = []drop{{c, "skiff"}, {c + 3, "bike"}}
-	g.collect(p, c)
+	g.collect()
 	g.movePlayers()
 	if p.To != c+1 || p.Until != g.Now+5 {
 		t.Fatal("气垫艇应能直接驶入水道并提速")

@@ -2,7 +2,7 @@ import { saveKey } from '#platform/session'
 import type { Effect, Game } from '../shared/world.ts'
 
 export const prefs = {
-  music: 55, effects: 70, mute: false, shake: true, preview: true,
+  music: 55, effects: 70, mute: false, shake: !matchMedia('(prefers-reduced-motion: reduce)').matches, preview: true,
   ...JSON.parse(localStorage.getItem(saveKey('settings')) || '{}') as Partial<Record<'music' | 'effects', number> & Record<'mute' | 'shake' | 'preview', boolean>>,
 }
 type Track = 'theme' | 'meadow' | 'abyss' | 'arena' | 'boss'
@@ -107,7 +107,7 @@ function burst(pitch: number, duration: number, level: number) {
 export function sfx(cue: Effect | 'tap' | 'hover' | 'lose' | 'go') {
   if (!ctx || prefs.mute) return
   switch (cue) {
-    case 'tap': tone(530, 940, .14, .11); break
+    case 'tap': case 'guard': tone(530, 940, .14, .11); break
     case 'hover': tone(600, 660, .065, .07, 'triangle'); break
     case 'plant': tone(310, 72, .22, .28, 'triangle'); burst(1700, .07, .14); break
     case 'blast': case 'chain': burst(4200, .61, .8); tone(142, 30, .55, .47, 'sine'); tone(68, 36, .29, .2, 'triangle'); break

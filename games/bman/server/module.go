@@ -21,6 +21,7 @@ func Open(s platform.Services) (platform.Game, error) {
 		Profile:  func(uid int) (any, error) { return lobby.stats(uid) },
 		Queries: map[string]platform.Query{
 			"ranking": func(_ int, params url.Values) (any, error) { return lobby.ranking(params.Get("mode")) },
+			"history": func(uid int, _ url.Values) (any, error) { return lobby.history(uid) },
 		},
 	}, nil
 }
