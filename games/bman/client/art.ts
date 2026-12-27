@@ -1,3 +1,7 @@
+import type { Vehicle } from '../shared/content.ts'
+import { vehicle } from './vehicles.ts'
+import { landIcon } from './terrain.ts'
+
 // 手绘图标的每个字符对应一格像素。
 type Palette = Record<string, string>
 const ink: Palette = {
@@ -561,11 +565,6 @@ function sheet(name: string) {
   return image
 }
 const heroes = sheet('cats'), creatures = sheet('foes')
-export const tiles = sheet('tiles')
-export function stone(chapter: number, index: number): Frame {
-  const x = [29,337,635,946][index], y = [24,316,619,929][chapter]
-  return [x, y, 281, 293]
-}
 function hero(i: number, pose: number): Frame {
   return [[14,321,635,947][pose], [11,320,637,949][i], 281, 298]
 }
@@ -588,6 +587,14 @@ export function sprite(name: string) {
     }
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(atlas, x, y, w, h, 0, 0, s.width, s.height)
+  } else if (name.startsWith('ride-')) {
+    s.width = 36
+    s.height = 28
+    ctx.translate(17, 14)
+    vehicle(ctx, name.slice(5) as Vehicle, 1, 0)
+  } else if (name.startsWith('land-')) {
+    s.width = s.height = 32
+    landIcon(ctx, name.slice(5))
   } else {
     const map = pixels[name].trim().split('\n')
     s.width = Math.max(...map.map(row => row.length))

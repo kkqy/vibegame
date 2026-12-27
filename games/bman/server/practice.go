@@ -18,10 +18,9 @@ func (g *game) decide(bot *player, risk map[int]int) {
 	if len(rivals) == 0 {
 		return
 	}
-	pace := 7 - bot.Speed
 	target := nearest(start, rivals)
-	type path struct{ cell, first, steps int }
-	paths := []path{{start, -1, 0}}
+	type path struct{ cell, first, steps, duration int }
+	paths := []path{{cell: start, first: -1}}
 	var visited [width * height]bool
 	visited[start] = true
 	danger, threatened := risk[start]
@@ -32,17 +31,18 @@ func (g *game) decide(bot *player, risk map[int]int) {
 		}
 		for dir, d := range offsets {
 			c := s.cell + d
-			if visited[c] || !g.canEnter(c) {
+			if visited[c] || !g.canDrive(bot, c) {
 				continue
 			}
-			if when, ok := risk[c]; ok && (!threatened || when < g.Now+(s.steps+1)*pace) {
+			duration := s.duration + g.driveTime(bot, c)
+			if when, ok := risk[c]; ok && (!threatened || when < g.Now+duration) {
 				continue
 			}
 			first := s.first
 			if first < 0 {
 				first = dir
 			}
-			paths = append(paths, path{c, first, s.steps + 1})
+			paths = append(paths, path{c, first, s.steps + 1, duration})
 			visited[c] = true
 		}
 	}
@@ -63,9 +63,9 @@ func (g *game) decide(bot *player, risk map[int]int) {
 	zone := g.blastCells(bomb{Owner: bot.ID, Power: bot.Fire, Cell: start})
 	attack := slices.ContainsFunc(rivals, func(c int) bool { return slices.Contains(zone, c) }) && g.random() < .64
 	dig := !visited[target] && slices.ContainsFunc(zone, func(c int) bool { return g.Grid[c] == "+" })
-	if g.capacity(bot) && (attack || dig) {
+	if walkable(g.Grid[start]) && g.capacity(bot) && (attack || dig) {
 		for _, s := range paths {
-			if !slices.Contains(zone, s.cell) && s.steps*pace < 51 {
+			if !slices.Contains(zone, s.cell) && s.duration < 51 {
 				if g.random() < .87 {
 					g.input(bot, s.first, "bomb")
 					return
@@ -78,7 +78,8 @@ func (g *game) decide(bot *player, risk map[int]int) {
 	for _, s := range paths {
 		c := s.cell
 		priority := -float64(distance(target, c)) - float64(s.steps)*.28 + g.random()*.55
-		if slices.ContainsFunc(g.Drops, func(d drop) bool { return d.Cell == c }) {
+		if slices.ContainsFunc(g.Drops, func(d drop) bool { return d.Cell == c }) ||
+			bot.Vehicle == "" && s.steps <= 5 && slices.ContainsFunc(g.Vehicles, func(v drop) bool { return v.Cell == c }) {
 			priority += 7
 		}
 		if !visited[target] && slices.ContainsFunc(offsets, func(d int) bool { return g.Grid[c+d] == "+" }) {

@@ -116,6 +116,7 @@ export function sfx(cue: Effect | 'tap' | 'hover' | 'lose' | 'go') {
     case 'hurt': tone(384, 58, .3, .23, 'sawtooth'); burst(1850, .17, .21); break
     case 'defeat': tone(530, 45, .38, .18); break
     case 'dash': burst(6100, .29, .22); tone(100, 780, .16, .24, 'triangle'); break
+    case 'ride': burst(1300, .12, .13); tone(100, 580, .24, .19, 'triangle'); break
     case 'pickup': tone(916, 1440, .16, .12); tone(1450, 1850, .14, .09, 'square', .1); break
     case 'warn': tone(370, 375, .18, .13); tone(370, 375, .18, .1, 'square', .19); break
     case 'lose': tone(260, 50, .9, .18, 'sawtooth'); break

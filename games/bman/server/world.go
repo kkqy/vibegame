@@ -35,6 +35,7 @@ type member struct {
 type player struct {
 	actor
 	member
+	Vehicle   string   `json:"vehicle"`
 	Fire      int      `json:"fire"`
 	Capacity  int      `json:"capacity"`
 	Speed     int      `json:"speed"`
@@ -133,6 +134,7 @@ type game struct {
 	Fires    []fire                 `json:"fires"`
 	Warnings []warning              `json:"warnings"`
 	Drops    []drop                 `json:"drops"`
+	Vehicles []drop                 `json:"vehicles"`
 	Events   []event                `json:"events"`
 	Serial   int                    `json:"serial"`
 
@@ -215,9 +217,11 @@ func (g *game) startFloor() {
 		g.Modifier = pick(g, []string{"rush", "rain", "rich", "armor", "dusk"})
 	}
 	g.Drops, g.Gates, g.Lamps = []drop{}, []int{}, []lamp{}
+	g.Vehicles = []drop{}
 	g.Warnings, g.Fires, g.Bombs, g.Enemies, g.Events = []warning{}, []fire{}, []bomb{}, []*enemy{}, []event{}
 	active := 0
 	for i, p := range g.Players {
+		p.Vehicle = ""
 		if p.Gone {
 			continue
 		}
@@ -237,84 +241,33 @@ func (g *game) startFloor() {
 			}
 		}
 	}
-	density := min(.46, .29+float64(g.Floor)*.017)
+	g.buildIsland()
 	if pvp {
-		density = .52
-	}
-	for c := range g.Grid {
-		x, y := c%width, c/width
-		switch {
-		case x == 0 || y == 0 || x == width-1 || y == height-1, x%2 == 0 && y%2 == 0 && (pvp || g.random() > .16):
-			g.Grid[c] = "#"
-		case slices.ContainsFunc(corners, func(spawn int) bool { return distance(c, spawn) <= 3 }):
-			g.Grid[c] = "."
-		case g.random() < density:
-			g.Grid[c] = "+"
-		default:
-			g.Grid[c] = "."
-		}
-	}
-	if pvp {
-		for c := range g.Grid {
-			x, y := c%width, c/width
-			g.Grid[c] = g.Grid[min(y, height-1-y)*width+min(x, width-1-x)]
-		}
 		return
 	}
-	if g.Chapter == 1 || g.Chapter == 3 {
-		first := pick(g, []int{width*3 + 3, width*5 + 3, width*3 + 5})
-		g.Gates = []int{first, len(g.Grid) - 1 - first}
-		for _, c := range g.Gates {
-			g.Grid[c-1], g.Grid[c], g.Grid[c+1] = ".", ".", "."
-		}
-	}
-	if g.Chapter >= 2 {
-		var crates []int
-		for c, v := range g.Grid {
-			if v == "+" {
-				crates = append(crates, c)
-			}
-		}
-		for range min(6, len(crates)) {
-			i := int(g.random() * float64(len(crates)))
-			g.Grid[crates[i]] = "!"
-			crates = slices.Delete(crates, i, i+1)
-		}
-	}
 	boss := g.Floor%3 == 0
-	if boss && g.Chapter == 3 {
-		first := 3*width + 5
-		if slices.Contains(g.Gates, first) {
-			first = 5*width + 3
-		}
-		for _, c := range []int{first, len(g.Grid) - 1 - first} {
-			g.Lamps = append(g.Lamps, lamp{Cell: c})
-			g.Grid[c-1], g.Grid[c], g.Grid[c+1] = ".", ".", "."
-		}
+	if boss {
+		g.spawn("boss", (height/2)*width+width/2, 3+g.Chapter+(active-1)*2+g.Floor/12)
 	}
 	count := min(13, 3+int(float64(g.Floor)*.55)+active-1) - 2*bonus(boss)
 	var available []int
 	for c, v := range g.Grid {
-		if v == "." && !slices.ContainsFunc(g.Players, func(p *player) bool { return !p.Gone && distance(p.Cell, c) < 5 }) {
+		if !walkable(v) || slices.Contains(g.Gates, c) || slices.ContainsFunc(g.Lamps, func(l lamp) bool { return l.Cell == c }) ||
+			slices.ContainsFunc(g.Vehicles, func(item drop) bool { return item.Cell == c }) {
+			continue
+		}
+		if boss && distance(c, g.Enemies[0].Cell) <= 1 {
+			continue
+		}
+		if !slices.ContainsFunc(g.Players, func(p *player) bool { return !p.Gone && distance(p.Cell, c) < 5 }) {
 			available = append(available, c)
 		}
-	}
-	if boss {
-		center := (height/2)*width + width/2
-		g.Grid[center] = "."
-		for _, d := range offsets {
-			g.Grid[center+d] = "."
-		}
-		g.spawn("boss", center, 3+g.Chapter+(active-1)*2+g.Floor/12)
 	}
 	types := []string{"slime", "bat", "beetle", "wisp", "ghost"}
 	for n := range min(count, len(available)) {
 		i := int(g.random() * float64(len(available)))
 		cell := available[i]
 		available = slices.Delete(available, i, i+1)
-		if slices.ContainsFunc(g.Enemies, func(e *enemy) bool { return e.Cell == cell }) {
-			continue
-		}
 		kind := pick(g, types[:min(5, 1+g.Floor/2)])
 		armor := bonus(g.Modifier == "armor") + ((g.Floor-1)/12+n%2)/2
 		g.spawn(kind, cell, 1+bonus(kind == "beetle")+armor)

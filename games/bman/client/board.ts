@@ -1,16 +1,12 @@
 import { cats } from '../shared/content.ts'
 import { W, H, floorX, floorY, type Game, type Actor, type Enemy, type Player, type Event, type Fire } from '../shared/world.ts'
-import { alerts, dangerous } from '../shared/combat.ts'
-import { sprite, stone, tiles } from './art.ts'
+import { alerts, dangerous, exchangeAt } from '../shared/combat.ts'
+import { trail, vehicle } from './vehicles.ts'
+import { sprite } from './art.ts'
+import { ambience, landscape, objects, tiles } from './terrain.ts'
 import { prefs } from './sound.ts'
 
 const size = 32
-const themes = [
-  ['#82b956','#92c75e','#70ac50','#a7d966','#498655','#ffea87'],
-  ['#469799','#4c9ea4','#3e858f','#5ab3b5','#2f717f','#94faff'],
-  ['#9e6352','#aa6e58','#92534a','#c28157','#733e3e','#ffda44'],
-  ['#6667a7','#706fb3','#53538d','#8982c0','#43457d','#ffe399'],
-]
 const px = (c: number) => floorX(c) * size
 const py = (c: number) => floorY(c) * size
 
@@ -26,48 +22,6 @@ function shade(ctx: Context, x: number, y: number, w: number) {
   block(ctx, x - w / 2, y - 2, w, 5, '#16133752')
   block(ctx, x - w / 2 + 3, y - 3, w - 6, 1, '#16133745')
   block(ctx, x - w / 2 + 3, y + 3, w - 6, 1, '#16133745')
-}
-
-function ground(ctx: Context, c: number, chapter: number) {
-  const x = px(c), y = py(c), t = themes[chapter]
-  block(ctx, x, y, size, size, t[(floorX(c) + floorY(c)) % 2])
-  for (let i = 1; i < 7; i++) {
-    const u = x + ((c * 263 + i * 7) % 26) + 2
-    const v = y + ((c * c + i * 19) % 28) + 1
-    block(ctx, u, v, i % 3 + 1, 1, t[i % 2 + 2])
-    if ((i + c) % 7 === 0) {
-      block(ctx, u - 1, v + 1, 5, 1, t[2])
-      block(ctx, u, v - 2, 1, 2, t[3])
-      block(ctx, u + 2, v - 1, 1, 2, t[3])
-    }
-  }
-  if (c % 11 === 0 || c % 17 === 0) {
-    const u = x + 3 + c * 7 % 21, v = y + 3 + c * 3 % 18
-    block(ctx, u, v + 1, 4, 2, t[4])
-    block(ctx, u + 1, v - 2, 2, 5, t[5])
-    block(ctx, u, v, 4, 1, t[5])
-    block(ctx, u + 1, v, 2, 1, '#ec9b46')
-  }
-}
-function scenery(ctx: Context, g: Game) {
-  ctx.imageSmoothingQuality = 'high'
-  for (let i = 0; i < W * H; i++) ground(ctx, i, g.chapter)
-  for (const [i, c] of g.grid.entries()) {
-    if (c === '.') continue
-    const edge = !floorX(i) || !floorY(i) || floorX(i) === W - 1 || floorY(i) === H - 1
-    const tile = c !== '#' ? 3 : edge ? (i % 4 === 0 || i % 7 === 0 ? 2 : 0) : (i % 3 === 0 ? 1 : 0)
-    const x = px(i), y = py(i)
-    block(ctx, x + 2, y + 7, 31, 27, '#261c3547')
-    block(ctx, x + 4, y + 34, 26, 2, '#29233b25')
-    if (edge) block(ctx, x, y, 32, 32, '#2a263e')
-    ctx.drawImage(tiles, ...stone(g.chapter, tile), x - 1, y - 3, 34, 36)
-    if (c === '!') {
-      block(ctx, x + 1, y, 29, 30, '#dc112487')
-      block(ctx, x + 1, y + 5, 29, 4, '#862736')
-      block(ctx, x + 1, y + 23, 29, 4, '#862736')
-      draw(ctx, 'bomb', x + 16, y + 15, 23)
-    }
-  }
 }
 
 function flame(ctx: Context, f: Fire, t: number, danger: boolean) {
@@ -108,14 +62,22 @@ function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean,
   const frame = !walking ? 0 : 1 + Math.floor(t / 4) % 2
   const bob = walking ? Math.round(2 * Math.abs(Math.sin(t * .75))) : Math.round(Math.sin(t * .16))
   shade(ctx, x, y + 12, 25)
-  if (p.dashFx > t) {
+  if (!p.vehicle && p.dashFx > t) {
     ctx.globalAlpha = .5
     const dx = [0, 1, 0, -1][p.face], dy = [-1, 0, 1, 0][p.face]
     for (let i = 1; i <= 3; i++) block(ctx, x - dx * 9 * i, y - dy * 9 * i, 10, 8, '#c6ffff')
     ctx.globalAlpha = 1
   }
   if (p.inv > t && !count && Math.floor(t / 3) % 2 === 0) ctx.globalAlpha = .78
-  draw(ctx, 'cat-' + p.cat + '-' + p.face + '-' + frame, x, y - 3 - bob, 32, 34)
+  if (p.vehicle) {
+    ctx.save()
+    ctx.translate(x, y + 3)
+    if (walking || p.dashFx > t) trail(ctx, p.vehicle, p.face, t, p.dashFx > t)
+    const rider = sprite('cat-' + p.cat + '-' + p.face + '-0')
+    ctx.drawImage(rider, 0, 0, 80, 68, -12, -23 - bob, 24, 23)
+    vehicle(ctx, p.vehicle, p.face, frame % 2)
+    ctx.restore()
+  } else draw(ctx, 'cat-' + p.cat + '-' + p.face + '-' + frame, x, y - 3 - bob, 32, 34)
   ctx.globalAlpha = 1
   if (p.shield) {
     ctx.beginPath()
@@ -166,9 +128,9 @@ function enemy(ctx: Context, e: Enemy, t: number, g: Game) {
 }
 function effect(ctx: Context, e: Event, t: number) {
   const age = t - e.tick, x = px(e.cell) + 16, y = py(e.cell) + 16
-  if (age < 15 && ['box','blast','chain','dash','defeat','pickup','hit'].includes(e.type)) {
+  if (age < 15 && ['box','blast','chain','dash','ride','defeat','pickup','hit'].includes(e.type)) {
     const colors = e.type === 'box' ? ['#613f38','#ffcf64','#ed8b36']
-      : e.type === 'dash' ? ['#4bebff','#e1f2ff'] : ['#fff3a1','#ff8448','#ffffff']
+      : e.type === 'ride' ? ['#97ffe5','#ffd269','#fffec9'] : e.type === 'dash' ? ['#4bebff','#e1f2ff'] : ['#fff3a1','#ff8448','#ffffff']
     for (let i = 0; i < 10; i++) {
       const a = i * 1.89 + e.cell, r = age * (1.4 + i % 3 * .48)
       block(ctx, x + Math.sin(a) * r, y + Math.cos(a) * r - 10 + age * age * .04,
@@ -197,17 +159,29 @@ export function board(canvas: HTMLCanvasElement) {
   terrain.height = canvas.height
   const terrainCtx = terrain.getContext('2d')!
   terrainCtx.scale(2, 2)
+  const island = terrain.cloneNode() as HTMLCanvasElement
+  const islandCtx = island.getContext('2d')!
+  islandCtx.scale(2, 2)
   ctx.scale(2, 2)
-  let previous = ''
+  let previous = '', shore = ''
   ctx.imageSmoothingEnabled = false
 
   return (g: Game, id: number, t: number) => {
-    const terrainKey = tiles.naturalWidth + '-' + g.chapter + g.grid.join('')
+    const map = g.chapter + g.grid.join('')
+    const terrainKey = tiles.naturalWidth + '-' + map
     if (terrainKey !== previous) {
-      scenery(terrainCtx, g)
+      // 炸箱、烧草和喷口消失只更新上层物件，不重新计算岸线和地表光影。
+      const key = map.replace(/[+!gv]/g, '.')
+      if (key !== shore) {
+        landscape(islandCtx, g)
+        shore = key
+      }
+      terrainCtx.drawImage(island, 0, 0, W * size, H * size)
+      objects(terrainCtx, g)
       previous = terrainKey
     }
     ctx.drawImage(terrain, 0, 0, W * size, H * size)
+    ambience(ctx, g, t)
     for (const c of g.gates) {
       const x = px(c) + 16, y = py(c) + 16
       ctx.fillStyle = '#1a2e71'
@@ -219,6 +193,28 @@ export function board(canvas: HTMLCanvasElement) {
         block(ctx, x - 1 + Math.sin(a) * (i < 16 ? 13 : 7), y - 1 + Math.cos(a) * (i < 16 ? 10 : 5),
           3, 3, i % 4 ? '#1ebfe6' : '#a6ffff')
       }
+    }
+    for (const ride of g.vehicles) {
+      const x = px(ride.cell) + 16, y = py(ride.cell) + 16
+      const color = ride.kind === 'bike' ? '#78ffcb' : ride.kind === 'drill' ? '#ffc04b' : '#81e9ff'
+      const bob = Math.round(Math.sin(t * .16 + ride.cell) * 2)
+      shade(ctx, x, y + 10, 28)
+      ctx.lineWidth = 2
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.ellipse(x, y + 8, 14, 6, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      // 停在车上时保留光圈，避免两辆车叠在同一个位置。
+      if (g.players.some(p => p.hp && p.to === ride.cell && p.until <= g.now)) continue
+      const light = ctx.createRadialGradient(x, y, 4, x, y, 17)
+      light.addColorStop(0, color + 'cf')
+      light.addColorStop(1, color + '00')
+      ctx.fillStyle = light
+      ctx.fillRect(x - 17, y - 17, 34, 34)
+      draw(ctx, 'ride-' + ride.kind, x, y - 3 + bob, 30, 23)
+      const u = x + 10, v = y - 12 + bob
+      block(ctx, u - 3, v, 7, 1, '#fffaa3')
+      block(ctx, u, v - 3, 1, 7, '#ffffff')
     }
     for (const d of g.drops) {
       const x = px(d.cell) + 16, y = py(d.cell) + 14 + Math.round(Math.sin(t * .15 + d.cell) * 1.5)
@@ -286,6 +282,13 @@ export function board(canvas: HTMLCanvasElement) {
     if (me?.hp) {
       const cell = t * 2 >= me.start + me.until ? me.to : me.cell
       player(ctx, me, t, true, g.phase === 'count', zones.get(cell)?.danger)
+      const swap = exchangeAt(g, me)
+      if (swap && !zones.get(cell)?.danger) {
+        const x = px(cell) + 34, y = py(cell) - 10
+        block(ctx, x - 11, y - 9, 22, 18, '#191537')
+        block(ctx, x - 10, y + 8, 20, 2, '#ffe27d')
+        draw(ctx, 'ride-' + swap.kind, x, y, 20, 16)
+      }
     }
     for (const e of g.events) effect(ctx, e, t)
     const shake = prefs.shake && g.events.some(e => (e.type === 'blast' || e.type === 'chain' || e.type === 'hurt') && t - e.tick < 6)

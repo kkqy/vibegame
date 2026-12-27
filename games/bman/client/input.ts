@@ -1,10 +1,11 @@
 import { sfx, wake } from './sound.ts'
+import type { Action } from '../shared/protocol.ts'
 
 const arrows: Record<string, number> = {
   ArrowUp: 0, KeyW: 0, ArrowRight: 1, KeyD: 1, ArrowDown: 2, KeyS: 2, ArrowLeft: 3, KeyA: 3,
 }
 export function bindInput(api: {
-  command: (dir: number, action?: 'bomb' | 'dash') => void,
+  command: (dir: number, action?: Action) => void,
   back: () => void, playing: () => boolean, draft: () => boolean,
   choose: (i: number) => void, hidden: () => void,
 }) {
@@ -12,7 +13,7 @@ export function bindInput(api: {
   const touching = new Map<number, HTMLElement>()
   let touchDir = -1
   const dir = () => keys.length ? arrows[keys[keys.length - 1]] : touchDir
-  const command = (action?: 'bomb' | 'dash') => api.command(dir(), action)
+  const command = (action?: Action) => api.command(dir(), action)
   function reset() {
     keys.length = 0
     touchDir = -1
@@ -60,14 +61,15 @@ export function bindInput(api: {
       return
     }
     if (api.playing()) {
-      if (!(e.code in arrows) && !['Space','KeyJ','ShiftLeft','ShiftRight','KeyK'].includes(e.code)) return
+      if (!(e.code in arrows) && !['Space','KeyJ','ShiftLeft','ShiftRight','KeyK','KeyE'].includes(e.code)) return
       e.preventDefault()
       if (e.repeat) return
       if (e.code in arrows) {
         keys.push(e.code)
         command()
       } else if (e.code === 'Space' || e.code === 'KeyJ') command('bomb')
-      else if (e.code.startsWith('Shift') || e.code === 'KeyK') command('dash')
+      else if (e.code === 'KeyE') command('ride')
+      else command('dash')
       return
     }
     if (api.draft() && /^[123]$/.test(e.key) && !e.repeat) api.choose(Number(e.key) - 1)

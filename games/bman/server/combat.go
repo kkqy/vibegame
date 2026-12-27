@@ -6,7 +6,7 @@ import (
 )
 
 func (g *game) canEnter(c int) bool {
-	return g.Grid[c] == "." && !slices.ContainsFunc(g.Bombs, func(b bomb) bool { return b.Cell == c })
+	return walkable(g.Grid[c]) && !slices.ContainsFunc(g.Bombs, func(b bomb) bool { return b.Cell == c })
 }
 func (g *game) capacity(p *player) bool {
 	n := 0
@@ -31,6 +31,8 @@ func (g *game) input(p *player, dir int, action string) {
 	}
 	cell := p.at(g.Now)
 	switch action {
+	case "ride":
+		g.ride(p, cell)
 	case "bomb":
 		if !g.capacity(p) || !g.canEnter(cell) {
 			return
@@ -46,33 +48,16 @@ func (g *game) input(p *player, dir int, action string) {
 		}
 		g.Bombs = append(g.Bombs, bomb{Cell: cell, Owner: p.ID, Time: g.Now + fuse, Power: p.Fire + 2*bonus(charged), Charged: charged, Boosted: boosted})
 		g.forecastDirty = true
-		g.emit("plant", cell, "")
+		label := ""
+		if g.Grid[cell] == "s" {
+			label = "星纹扩散"
+		}
+		g.emit("plant", cell, label)
 	case "dash":
 		if g.Now < p.Dash {
 			return
 		}
-		face := dir
-		if face < 0 {
-			face = p.Face
-		}
-		dest := cell
-		for i := 1; i <= 2; i++ {
-			c := cell + offsets[face]*i
-			if g.Grid[c] != "." {
-				break
-			}
-			if g.canEnter(c) {
-				dest = c
-			}
-		}
-		p.stand(dest)
-		p.Face, p.Queued = face, -1
-		cd, inv := 150, 16
-		if p.has("blur") {
-			cd, inv = 75, 27
-		}
-		p.Dash, p.DashFX, p.Inv = g.Now+cd, g.Now+9, max(p.Inv, g.Now+inv)
-		g.emit("dash", cell, "")
+		g.dash(p, cell, dir)
 	}
 }
 
@@ -100,16 +85,17 @@ func (g *game) movePlayers() {
 			continue
 		}
 		dest := p.Cell + offsets[dir]
-		// 提前按住转向时，沿原路走过路口前的石柱。松手、原地或前方没有路口时停下。
-		if p.Until == g.Now && dir == p.Dir && dir%2 != p.Face%2 && g.Grid[dest] == "#" {
+		// 提前按住转向时，沿原路绕过路口前的石柱、断崖或河岸。
+		if p.Until == g.Now && dir == p.Dir && dir%2 != p.Face%2 &&
+			(blocksBlast(g.Grid[dest]) || g.Grid[dest] == "~" && !g.canDrive(p, dest)) {
 			ahead := p.Cell + offsets[p.Face]
-			if g.canEnter(ahead) && g.canEnter(ahead+offsets[dir]) {
+			if g.canDrive(p, ahead) && g.canDrive(p, ahead+offsets[dir]) {
 				dir, dest = p.Face, ahead
 			}
 		}
 		p.Face = dir
-		if g.canEnter(dest) {
-			p.walk(g.Now, dest, 7-p.Speed)
+		if g.canDrive(p, dest) {
+			p.walk(g.Now, dest, g.driveTime(p, dest))
 		}
 	}
 }
@@ -121,21 +107,22 @@ func (g *game) blastCells(b bomb) []int {
 		through := p.has("pierce")
 		for i := 1; i <= b.Power; i++ {
 			c := b.Cell + d*i
-			if g.Grid[c] == "#" {
+			tile := g.Grid[c]
+			if blocksBlast(tile) {
 				break
 			}
 			cells = append(cells, c)
-			if g.Grid[c] == "!" || g.Grid[c] == "+" && !through {
+			if tile == "!" || tile == "~" || tile == "g" || tile == "+" && !through {
 				break
 			}
-			if g.Grid[c] == "+" {
+			if tile == "+" {
 				through = false
 			}
 		}
 	}
-	if p.has("bloom") {
+	if g.Grid[b.Cell] == "s" || p.has("bloom") {
 		for _, d := range []int{-width - 1, -width + 1, width - 1, width + 1} {
-			if g.Grid[b.Cell+d] != "#" {
+			if !blocksBlast(g.Grid[b.Cell+d]) {
 				cells = append(cells, b.Cell+d)
 			}
 		}
@@ -145,19 +132,29 @@ func (g *game) blastCells(b bomb) []int {
 
 func (g *game) reveal(cells []int, p *player) {
 	for _, c := range cells {
-		if g.Grid[c] != "+" && g.Grid[c] != "!" {
+		tile := g.Grid[c]
+		switch tile {
+		case "+", "!":
+			if p != nil {
+				p.Score += 10
+			}
+			g.emit("box", c, "")
+		case "v":
+			g.emit("box", c, "喷口点燃")
+		case "g":
+			g.Grid[c] = "."
+			g.emit("box", c, "")
+			continue
+		default:
 			continue
 		}
-		barrel := g.Grid[c] == "!"
 		g.Grid[c] = "."
-		g.emit("box", c, "")
-		owner := -1
-		if p != nil {
-			p.Score += 10
-			owner = p.ID
-		}
-		if barrel {
-			zone := g.blastCells(bomb{Cell: c, Power: 3})
+		if tile == "!" || tile == "v" {
+			owner := -1
+			if p != nil {
+				owner = p.ID
+			}
+			zone := g.blastCells(bomb{Cell: c, Power: 2 + bonus(tile == "!")})
 			g.Warnings = append(g.Warnings, warning{zone, g.Now + 23, "barrel", owner})
 			g.emit("warn", c, "")
 			continue
@@ -191,6 +188,7 @@ func (g *game) explode() []fire {
 			}
 			g.Bombs = slices.DeleteFunc(g.Bombs, func(b bomb) bool { return slices.Contains(w.Cells, b.Cell) })
 			g.Drops = slices.DeleteFunc(g.Drops, func(d drop) bool { return slices.Contains(w.Cells, d.Cell) })
+			g.Vehicles = slices.DeleteFunc(g.Vehicles, func(d drop) bool { return slices.Contains(w.Cells, d.Cell) })
 			for _, p := range g.Players {
 				if p.HP == 0 {
 					continue
@@ -311,6 +309,9 @@ func (g *game) hurtEnemy(e *enemy, f fire, cell int) {
 var loot = map[string]string{"heart": "爱心", "flame": "火力", "bomb": "弹仓", "boots": "疾风", "star": "星屑", "shield": "护盾"}
 
 func (g *game) collect(p *player, cell int) {
+	if p.Vehicle == "" {
+		g.ride(p, cell)
+	}
 	radius := 2 * bonus(p.has("magnet"))
 	for i := len(g.Drops) - 1; i >= 0; i-- {
 		d := g.Drops[i]

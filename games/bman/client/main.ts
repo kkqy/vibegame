@@ -295,6 +295,7 @@ document.addEventListener('click', async e => {
       }
       break
     case 'startSolo': launchSolo(); break
+    case 'ride': battle?.command(-1, 'ride'); break
     case 'sound':
       prefs.mute = !prefs.mute
       volume()

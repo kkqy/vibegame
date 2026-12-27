@@ -25,13 +25,13 @@ func (g *game) cast(e *enemy, target int) {
 	switch pattern {
 	case 0:
 		for _, d := range offsets {
-			if g.Grid[target+d] != "#" {
+			if !blocksBlast(g.Grid[target+d]) {
 				cells = append(cells, target+d)
 			}
 		}
 	case 1:
 		for c, v := range g.Grid {
-			if v == "#" || c == target {
+			if blocksBlast(v) || c == target {
 				continue
 			}
 			if e.Sequence%2 == 1 && target%width == c%width || e.Sequence%2 == 0 && target/width == c/width {
@@ -41,7 +41,7 @@ func (g *game) cast(e *enemy, target int) {
 	case 2:
 		for range 8 {
 			c := int(g.random() * width * height)
-			if g.Grid[c] != "#" && !slices.Contains(cells, c) {
+			if !blocksBlast(g.Grid[c]) && !slices.Contains(cells, c) {
 				cells = append(cells, c)
 			}
 		}
@@ -147,7 +147,7 @@ func (g *game) hazards() {
 		g.Ring++
 		var cells []int
 		for i := range g.Grid {
-			if edge(i) == g.Ring {
+			if edge(i) == g.Ring && !blocksBlast(g.Grid[i]) {
 				cells = append(cells, i)
 			}
 		}

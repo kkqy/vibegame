@@ -11,24 +11,28 @@ export const cats = [
 export const regions = [
   {
     name: '风铃草原', boss: '荆棘大王', mark: 'leaf',
+    terrain: 'grass', tip: '高草能挡住一次爆风。草被烧掉后，这里就不再安全了。',
     intro: '昨夜，星火灯塔突然熄灭，托起群岛的风也停了。煤球在草丛里捡到一封信，信封上印着失踪多年的守灯猫爪印。',
     stages: ['风车镇外', '失落的果园', '荆棘王庭'],
     end: '荆棘散去，第一块灯芯还在发热。信上只写了一行字。“千万别让灯塔再亮起来。”',
   },
   {
     name: '潮汐遗迹', boss: '潮汐领主', mark: 'wave',
+    terrain: 'water', tip: '爆风到第一格水面就停，木桥却会传火。骑上气垫艇可以绕开桥头。',
     intro: '雪团发现海水正顺着瀑布倒流。退潮的石阶通向古老的蓄水池，墙上刻着四只猫围住一团黑影。',
     stages: ['逆流浅滩', '沉钟长廊', '深海祭坛'],
     end: '第二块灯芯里藏着一段回声。原来灯塔每亮一夜，就会在底下投出一道活着的影子。',
   },
   {
     name: '琥珀熔炉', boss: '重甲炉心', mark: 'flame',
+    terrain: 'vent', tip: '用爆风点燃喷口，马上离开十字范围。喷口会向四面各喷两格火。',
     intro: '橘饼把最后一封信送进熔炉。炉火照亮了一张旧图纸，灯塔最初有两根引线，另一根通往云层之上。',
     stages: ['矿车岔口', '流火锻场', '赤铁之心'],
     end: '第三块灯芯归位，巨大的烟囱忽然吹出清风。图纸背面浮现了一条航线，终点是月亮下的浮城。',
   },
   {
     name: '月影浮城', boss: '蚀月之影', mark: 'moon',
+    terrain: 'star', tip: '在星纹台放弹，四个斜角也会被炸到。气垫艇可以冲过一格断崖。',
     intro: '葡萄认出了守灯猫的笔迹。师父一直在塔顶用自己的影子困住怪物。现在，轮到小队点燃另一根引线了。',
     stages: ['云上站台', '倒悬星桥', '长夜灯塔'],
     end: '两根引线同时闪耀，灯塔第一次向脚下投出光芒。影子化作萤火，老守灯猫从光里走来。风车又转了，群岛重新升上夜空。',
@@ -47,6 +51,22 @@ export const loot = {
 }
 export type Loot = keyof typeof loot
 
+export const vehicles = {
+  bike: {
+    name: '疾风摩托', skill: '飞驰', brief: '移速提升，直冲 4 格',
+    desc: '移动更快，向前冲刺最多 4 格。无敌时间稍短，适合抢道，冷却 5 秒。',
+  },
+  drill: {
+    name: '钻头车', skill: '破箱', brief: '冲刺可钻碎一个木箱',
+    desc: '冲刺 2 格，钻碎遇到的第一个木箱，停在箱子所在的格子。无法钻破岩石和火药箱，冷却 6 秒。',
+  },
+  skiff: {
+    name: '气垫艇', skill: '飞跃', brief: '水上加速，跃过窄断崖',
+    desc: '可驶入水道，水上更快但不能放弹。冲刺 2 格，能越过一格断崖，冷却 5 秒。',
+  },
+}
+export type Vehicle = keyof typeof vehicles
+
 export const relics = {
   fire:   { name: '星火灯芯', icon: 'flame', desc: '爆炸向四面各延伸 1 格。', tier: 0 },
   pack:   { name: '口袋工坊', icon: 'bomb', desc: '可同时放置的炸弹增加 1 枚。', tier: 0 },
@@ -58,7 +78,7 @@ export const relics = {
   bubble: { name: '潮汐铃铛', icon: 'bell', desc: '每关开始时额外获得 1 层护盾。', tier: 1 },
   pierce: { name: '破岩钻头', icon: 'drill', desc: '每个方向的爆风能穿透首个木箱。', tier: 1 },
   frost:  { name: '霜花引信', icon: 'ice', desc: '爆炸冻结小怪 2 秒，冻结首领半秒。', tier: 1 },
-  blur:   { name: '流星尾巴', icon: 'dash', desc: '闪避冷却缩短一半，无敌时间延长。', tier: 1 },
+  blur:   { name: '流星尾巴', icon: 'dash', desc: '闪避和载具技能冷却减半，无敌时间延长。', tier: 1 },
   magnet: { name: '贪吃磁铁', icon: 'magnet', desc: '自动收取周围 2 格内的掉落物。', tier: 1 },
   greed:  { name: '幸运金鱼', icon: 'star', desc: '木箱更容易掉落道具。星屑收益翻倍。', tier: 1 },
   pulse:  { name: '风暴线圈', icon: 'coil', desc: '连锁引爆的炸弹伤害翻倍，额外得 50 分。', tier: 1 },

@@ -1,4 +1,9 @@
-import type { Game, Warning } from './world.ts'
+import type { Game, Player, Warning } from './world.ts'
+
+export function exchangeAt(g: Game, p: Player) {
+  if (!p.hp || !p.vehicle || p.until > g.now || g.fires.some(f => f.cells.includes(p.to))) return
+  return g.vehicles.find(v => v.cell === p.to && v.kind !== p.vehicle)
+}
 
 export function dangerous(mode: Game['mode'], id: number, owner: number) {
   return mode === 'pvp' || owner === id || owner === -1

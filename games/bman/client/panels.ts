@@ -1,4 +1,4 @@
-import { cats, modes, regions, relics, storyLength, type Mode, type Relic, tiers } from '../shared/content.ts'
+import { cats, modes, regions, relics, storyLength, type Mode, type Relic, tiers, vehicles } from '../shared/content.ts'
 import type { Profile, Ranking } from '../shared/protocol.ts'
 import { icon } from './art.ts'
 import { tile, escape } from './menu.ts'
@@ -62,7 +62,7 @@ export function adventure(profile: Profile, cat: number, story: boolean, chapter
       <div class="split"><h3>选择出战伙伴</h3><span class="display trait">${cats[cat].name} · ${cats[cat].trait}</span></div>
       ${catPicker(cat)}
       <div class="actions">${button('startSolo', action, 'gold', 'paw')}</div>
-      <p class="sub center spaced">躲开十字爆风，消灭全部怪物过关</p>
+      <p class="sub center spaced">沿途拾取载具，消灭全部怪物过关</p>
     </div>`)
 }
 export function guide(index: number) {
@@ -70,13 +70,22 @@ export function guide(index: number) {
     ['bomb', '放置炸弹', '倒计时结束后，爆风沿十字扩散。石墙挡火，木箱会被炸碎。引爆另一枚炸弹可触发连锁。'],
     ['bolt', '爆风预警', '闪电标记表示炸弹会提前引爆。橙格变红时就要爆炸，头顶出现感叹号时快离开。合作时，队友的青色爆风不会伤到你。'],
     ['dash', '闪避', '向前冲刺两格，可越过炸弹，短暂无敌。撞到障碍也能原地闪避。冷却 5 秒。'],
-    ['wave', '潮汐门', '走进发光的蓝色圆环可瞬间到达另一个圆环。如果出口有炸弹，传送会暂时失效。'],
-    ['hot', '火药箱', '带炸弹标记的红色箱子被引燃后，会沿十字再炸 3 格。小心连环爆炸！'],
-    ['lamp', '长夜灯塔', '用爆风点亮两盏金灯，破除蚀月之影的护盾。可以把炸弹直接放在灯上。'],
+    ['ride-bike', '拾取载具', '步行时走上载具就能驾驶。骑车后，闪避键会变成这辆车的技能键。'],
     ['sword', '冒险', '消灭所有敌人，选择遗物进入下一关。每三关有一位首领。倒下的队友会在下一关复活。'],
     ['group', '联机', '合作时注意自己的爆风，队友不会炸伤你。竞技先赢两回合获胜，红色封锁区会淘汰玩家。最后一圈依次比较生命和当轮得分。连续三次平局则对局平手。'],
     ['star', '星屑', '消灭敌人或拾取星屑。过关时可花 3 颗刷新一次遗物。每次新冒险会重新收集。'],
   ]
+  const terrain = [
+    ['land-grass', '高草', regions[0].tip],
+    ['land-water', '水道', '只有气垫艇能下水。爆风会烧到第一格水面，但无法继续传向对岸。'],
+    ['land-bridge', '栈桥', '步行和驾驶都能过桥，炸弹也能放在桥面。桥上的爆风会沿路扩散。'],
+    ['land-vent', '熔炉喷口', '爆风点燃喷口后，稍等片刻就会向四面各喷两格火。每个喷口只能点燃一次。'],
+    ['land-star', '星纹台', '在台上放置的炸弹除了十字爆风，还能炸到身边四个斜角。'],
+    ['wave', '潮汐门', '走进发光的蓝色圆环可瞬间到达另一个圆环。如果出口有炸弹，传送会暂时失效。'],
+    ['hot', '火药箱', '带炸弹标记的红色箱子被引燃后，会沿十字再炸 3 格。小心连环爆炸！'],
+    ['lamp', '长夜灯塔', '用爆风点亮两盏金灯，破除蚀月之影的护盾。可以把炸弹直接放在灯上。'],
+  ]
+  const rides = Object.entries(vehicles).map(([id, v]) => ['ride-' + id, v.name, v.desc])
   const bestiary = [
     ['slime','果冻怪','沿路游荡，转角前放下炸弹，再引它靠近。'],
     ['bat','暮翼蝠','振翅飞行，移动很快。穿过狭窄通道时留好退路。'],
@@ -89,11 +98,13 @@ export function guide(index: number) {
     const r = relics[key]
     return [r.icon, r.name, tiers[r.tier] + ' · ' + r.desc]
   })
-  const rows = [entries, collection, bestiary, cats.map((c, i) => ['cat-' + i, c.name, c.role + '冒险特长为' + c.trait + '。'])][index]
+  const rows = [entries, terrain, rides, collection, bestiary, cats.map((c, i) => ['cat-' + i, c.name, c.role + '冒险特长为' + c.trait + '。'])][index]
   const keys = matchMedia('(pointer: coarse)').matches ? '左手滑动方向盘移动，右手点按放弹或闪避。' :
-    '<kbd>WASD</kbd> 或方向键移动　<kbd>空格</kbd> 放弹　<kbd>Shift</kbd> 闪避　<kbd>Esc</kbd> 菜单'
-  return panel('冒险手册', 'book', tabs(['玩法', '遗物', '敌人', '小队'], index, 'guideTab') +
-    `<div class="guide">${index === 0 ? '<p>' + keys + '</p>' : index === 3 ? '<p>' + regions[0].intro + '</p>' : ''}
+    '<kbd>WASD</kbd> 或方向键移动　<kbd>空格</kbd> 放弹　<kbd>Shift</kbd> 闪避或载具技能　<kbd>Esc</kbd> 菜单'
+  const riding = '每关步行出发，走到载具上自动骑乘。停在另一辆车上，按 <kbd>E</kbd> 或点「换乘」，原车会留在地上。换乘不会重置技能冷却。'
+  const intro = [keys, '', riding, '', '', regions[0].intro][index]
+  return panel('冒险手册', 'book', tabs(['玩法', '地形', '载具', '遗物', '敌人', '小队'], index, 'guideTab') +
+    `<div class="guide">${intro ? '<p>' + intro + '</p>' : ''}
     ${rows.map(([pic, name, desc]) => `<div class="row"><b>${icon(pic)}${name}</b><p>${desc}</p></div>`).join('')}</div>`)
 }
 export const modeOrder: Mode[] = ['story', 'endless', 'pvp']

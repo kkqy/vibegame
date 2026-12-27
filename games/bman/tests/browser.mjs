@@ -11,8 +11,15 @@ export async function play({ a, b, home, enter, join }) {
   await cat(a, 'story')
   await cat(a, 'startSolo')
   await a.locator('#board').waitFor()
+  const ride = a.locator('.ride-info strong')
+  await ride.filter({ hasText: '步行中' }).waitFor()
+  await a.keyboard.down('ArrowRight')
+  await ride.filter({ hasText: '疾风摩托' }).waitFor()
+  await a.keyboard.up('ArrowRight')
+  assert.equal(await a.locator('#skill').textContent(), '飞驰')
   await a.reload()
   await a.locator('#board').waitFor()
+  await ride.filter({ hasText: '疾风摩托' }).waitFor()
   await cat(a, 'resume')
   await cat(a, 'pause')
   await cat(a, 'quit')
@@ -46,7 +53,9 @@ export async function play({ a, b, home, enter, join }) {
     })
     return JSON.parse(frame.payload).state
   }
-  await snapshot(g => g.phase === 'play')
+  const initial = await snapshot(g => g.phase === 'play')
+  assert.ok(initial.players.every(v => v.vehicle === ''))
+  assert.deepEqual(new Set(initial.vehicles.map(item => item.kind)), new Set(['bike', 'skiff', 'drill']))
   await b.locator('[data-pad=bomb]').tap()
   await b.locator('.dpad .d3').tap()
   await snapshot(g => g.bombs.length === 1 && g.players[1].cell !== g.bombs[0].cell)
@@ -65,5 +74,5 @@ export async function play({ a, b, home, enter, join }) {
     await cat(p, 'home')
     await home(p)
   }
-  console.log('通过爆弹喵队密码房、双人对战、刷新恢复和触屏连锁放弹')
+  console.log('通过爆弹喵队载具拾取与重连、密码房、双人对战和触屏连锁放弹')
 }
