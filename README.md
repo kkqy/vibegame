@@ -6,12 +6,12 @@
 
 [手机大厅截图](docs/lobby-mobile.png) · [项目规范](docs/项目规范.md) · [协作约定](AGENTS.md) · [素材说明](docs/素材说明.md)
 
-## 用 Docker Compose 启动
+## 用 Docker Compose 部署
 
-在项目根目录执行以下命令。首次启动会下载镜像、编译应用，并在 PostgreSQL 17 就绪后自动建表。部署到服务器前，在根目录的 `.env` 中为 `POSTGRES_PASSWORD` 设置独立密码。
+在安装了 Docker Compose 的主机上，新建一个目录，放入 [compose.yaml](compose.yaml) 即可。模板直接拉取 `ghcr.io/kkqy/vibegame:latest` 和 PostgreSQL 17，部署机无需项目源码、Go 或 Node.js。正式部署前，请在同目录的 `.env` 中设置独立的 `POSTGRES_PASSWORD`。
 
 ```sh
-docker compose up -d --build --wait
+docker compose up -d --wait
 ```
 
 打开 [游戏大厅](http://localhost:8080/)，第一次使用时点击「注册」。昵称支持 2～12 个汉字、字母、数字、下划线或短横线，密码为 6～72 位。对外只需开放游戏端口，PostgreSQL 仅连接 Compose 内部网络。
@@ -21,11 +21,13 @@ docker compose up -d --build --wait
 docker compose ps
 docker compose logs -f vibegame
 
-# 停止服务，保留数据库卷
+# 拉取并使用新版游戏镜像
+docker compose pull vibegame
+docker compose up -d --wait
+
+# 停止服务，保留本地数据库目录
 docker compose down
 ```
-
-更新代码后再次执行 `docker compose up -d --build --wait` 即可。构建时会打包网页资源并编译 Go 服务。
 
 ## 选择游戏
 
@@ -55,43 +57,41 @@ docker compose down
 
 ## 数据与备份
 
-使用单个 Go 实例负责实时对局。账号、会话、个人进度、联机快照、席位和战绩都保存在 Compose 的 `pgdata` 命名卷中。`docker compose down` 和重建容器保留数据，`docker compose down -v` 会删除数据库卷。此版本从空库初始化，不迁移旧账号或存档。
+使用单个 Go 实例负责实时对局。账号、会话、个人进度、联机快照、席位和战绩都保存在 `compose.yaml` 所在目录的 `./data/postgres/`。首次启动会自动建表。停止服务或重建容器都会保留该目录。此版本从空库初始化，不迁移旧账号或存档。
 
 需要备份时，先让玩家保存进度，再导出数据库。备份文件请放在仓库以外的持久位置。
 
 ```sh
-docker compose exec -T postgres pg_dump -U vibegame -d vibegame -Fc > ../vibegame.dump
+docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -Fc' > ../vibegame.dump
 ```
 
 恢复到**空数据库**时，先只启动 PostgreSQL，导入后再启动应用。
 
 ```sh
 docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore -U vibegame -d vibegame --exit-on-error < ../vibegame.dump
-docker compose up -d --build --wait
+docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" --exit-on-error' < ../vibegame.dump
+docker compose up -d --wait
 ```
 
 ## 部署配置
 
-通过项目根目录下的 `.env` 或同名环境变量覆盖 [Compose 配置](compose.yaml)。例如只供同机反向代理访问时可设置 `HOST_PORT=127.0.0.1:8080`。
+在 `compose.yaml` 同目录的 `.env` 或宿主机环境变量中设置下列参数。只供同机反向代理访问时可设置 `HOST_PORT=127.0.0.1:8080`。
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
 | `HOST_PORT` | `8080` | 对外端口，也可填入主机地址和端口 |
-| `POSTGRES_PASSWORD` | `vibegame` | 本地默认密码。首次初始化数据库卷时生效，已有数据库的密码需在 PostgreSQL 中修改 |
-| `IMAGE` | `vibegame:local` | 本地构建或远程拉取的镜像名 |
-| `COOKIE_SECURE` | `false` | 公网 HTTPS 部署时设为 `true`，登录凭证仅经 HTTPS 发送 |
-| `ROOM_TTL_SECONDS` | `1800` | 余潮信使全员离线后，准备室和已结算房间的保留秒数 |
-| `SAVE_INTERVAL_SECONDS` | `5` | 余潮信使联机自动保存间隔，单位为秒 |
-| `MAX_ROOMS` | `64` | 余潮信使有玩家在线的房间数上限 |
-| `TURN_SECONDS` | `45` | 萌岛大亨每步操作的等待秒数，超时由电脑代操作 |
-| `RECONNECT_SECONDS` | `90` | 萌岛大亨断线后自动接回原位的秒数，超时可从列表重返未结束的对局 |
+| `POSTGRES_USER` | `vibegame` | 首次初始化时创建的数据库用户，默认库名与用户名相同 |
+| `POSTGRES_PASSWORD` | `vibegame` | 本地试用密码。已有数据库的密码需在 PostgreSQL 中修改并同步更新环境变量 |
+| `DB_CHECK_INTERVAL` | `2s` | PostgreSQL 就绪检查间隔 |
+| `IMAGE` | `ghcr.io/kkqy/vibegame:latest` | 游戏镜像完整地址，可使用 `sha-<提交短哈希>` 标签固定版本 |
+
+自定义库名、HTTPS 登录凭证、房间上限、自动存档间隔和回合时限等选项在 [模板](compose.yaml) 中逐项注释。需要时先取消对应行的注释，再设置同名环境变量，执行 `docker compose up -d --wait` 应用修改。自定义库名需在首次启动前同时启用 `POSTGRES_DB` 和 `PGDATABASE`。
 
 反向代理需把站点根路径和各子路径转到同一服务，保留原始 `Host`，为 `/ws/` 转发 WebSocket 升级请求。浏览器语音需要 HTTPS 或本机地址，并需要允许使用麦克风。[健康检查](http://localhost:8080/health) 返回 `{"ok":true}`。
 
 推送到 `main` 或 `master` 后，[镜像工作流](.github/workflows/image.yml) 会自动构建 Linux AMD64 和 ARM64 镜像并发布到 GHCR。每次发布都会生成 `sha-<提交短哈希>` 标签，从默认分支发布时还会更新 `latest`。拉取请求只构建镜像。手动运行时，只有勾选 `publish` 才会发布。
 
-已有可拉取的镜像时，在 `.env` 中填写 `IMAGE=ghcr.io/kkqy/vibegame:latest` 或自己的镜像地址，再执行 `docker compose up -d --no-build --pull always --wait`。
+发布镜像只从构建阶段复制 Go 可执行文件和网页产物，包括运行时 HTML 模板、压缩后的脚本与样式、图片、字体和音频。
 
 ## 本地开发
 
@@ -103,7 +103,7 @@ npm run db:up
 npm run dev
 ```
 
-整站开发地址为 [localhost:8080](http://localhost:8080/)。开发数据库只在本机 `127.0.0.1:55432` 监听，使用独立卷。运行 `npm run db:down` 停止开发数据库并保留数据。
+整站开发地址为 [localhost:8080](http://localhost:8080/)。开发数据库只在本机 `127.0.0.1:55432` 监听，使用独立的 `./data/postgres-dev/` 目录。运行 `npm run db:down` 停止开发数据库并保留数据。
 
 使用现有 PostgreSQL 时，跳过 `npm run db:up`，设置 `DATABASE_URL` 为开发库的 PostgreSQL 连接地址。以下地址对应本项目的开发数据库。
 

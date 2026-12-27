@@ -1,14 +1,16 @@
-# 本机开发使用独立的数据库卷。正式部署只加载 compose.yaml。
-name: vibegame-dev
+# 本机开发只启动数据库。正式部署只需 compose.yaml。
+name: vibegame-dev # 与正式部署的容器和网络隔离
 services:
   postgres:
     extends:
-      file: compose.yaml
-      service: postgres
+      file: compose.yaml # 复用数据库镜像和就绪检查
+      service: postgres # 只继承 PostgreSQL 服务
     environment:
-      POSTGRES_PASSWORD: vibegame
+      POSTGRES_USER: vibegame # 与本地开发连接地址一致
+      POSTGRES_DB: vibegame # 独立的开发库
+      POSTGRES_PASSWORD: vibegame # 仅供本机开发
+    volumes:
+      - ./data/postgres-dev:/var/lib/postgresql/data # 开发数据与正式数据分开存放
     ports:
-      - "127.0.0.1:55432:5432"
-    restart: "no"
-volumes:
-  pgdata:
+      - "127.0.0.1:55432:5432" # 仅允许本机访问开发库
+    restart: "no" # 开发库按需启动

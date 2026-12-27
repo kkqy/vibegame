@@ -1,38 +1,40 @@
+# 单独复制本文件即可部署。变量可写到同目录的 .env 或通过宿主机环境提供。
+# 部署到服务器前请设置 POSTGRES_PASSWORD。可选项需先取消对应行的注释。
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:17-alpine # 存储账号、会话、存档和战绩
     environment:
-      POSTGRES_USER: vibegame
-      POSTGRES_DB: vibegame
-      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-vibegame}"
+      POSTGRES_USER: "${POSTGRES_USER:-vibegame}" # 首次启动创建的用户，默认创建同名数据库
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-vibegame}" # 首次建库设置的密码
+      # POSTGRES_DB: "${POSTGRES_DB:-vibegame}" # 自定义库名，需同时启用下方 PGDATABASE
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ./data/postgres:/var/lib/postgresql/data # 数据保存在本文件旁的 data/postgres 目录
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "vibegame", "-d", "vibegame"]
-      interval: 2s
-      timeout: 3s
-      retries: 30
-    restart: unless-stopped
+      # 等待数据库开始接受 TCP 连接
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$${POSTGRES_DB:-$$POSTGRES_USER}"']
+      interval: "${DB_CHECK_INTERVAL:-2s}" # 数据库就绪检查间隔
+      # timeout: "${DB_CHECK_TIMEOUT:-3s}" # 单次检查的超时时间
+      # retries: ${DB_CHECK_RETRIES:-30} # 连续失败多少次后标为不健康
+    # restart: "${RESTART_POLICY:-unless-stopped}" # 容器退出后自动重启，手动停止除外
+
   vibegame:
-    build: .
-    image: ${IMAGE:-vibegame:local}
+    image: "${IMAGE:-ghcr.io/kkqy/vibegame:latest}" # 默认使用主分支镜像，也可指定完整版本地址
     depends_on:
       postgres:
-        condition: service_healthy
+        condition: service_healthy # 数据库就绪后再启动游戏
     ports:
-      - "${HOST_PORT:-8080}:8080"
+      - "${HOST_PORT:-8080}:8080" # 宿主机端口，可带监听地址，如 127.0.0.1:8080
     environment:
-      PGHOST: postgres
-      PGDATABASE: vibegame
-      PGUSER: vibegame
-      PGPASSWORD: "${POSTGRES_PASSWORD:-vibegame}"
-      PGSSLMODE: disable
-      COOKIE_SECURE: "${COOKIE_SECURE:-false}"
-      TURN_SECONDS: "${TURN_SECONDS:-45}"
-      RECONNECT_SECONDS: "${RECONNECT_SECONDS:-90}"
-      ROOM_TTL_SECONDS: "${ROOM_TTL_SECONDS:-1800}"
-      SAVE_INTERVAL_SECONDS: "${SAVE_INTERVAL_SECONDS:-5}"
-      MAX_ROOMS: "${MAX_ROOMS:-64}"
-    restart: unless-stopped
-volumes:
-  pgdata:
+      PGHOST: postgres # Compose 内部的数据库服务名
+      PGUSER: "${POSTGRES_USER:-vibegame}" # 连接数据库的用户名
+      PGPASSWORD: "${POSTGRES_PASSWORD:-vibegame}" # 与数据库用户密码一致
+      # PGDATABASE: "${POSTGRES_DB:-vibegame}" # 连接的库名，需与上方 POSTGRES_DB 一致
+      # PGSSLMODE: "${PGSSLMODE:-disable}" # 数据库连接的 TLS 模式，disable 表示关闭
+      # COOKIE_SECURE: "${COOKIE_SECURE:-false}" # 设为 true 时仅通过 HTTPS 发送登录凭证
+      # COOKIE_NAME: "${COOKIE_NAME:-vibe}" # 登录凭证名称，同域部署多个实例时可区分
+      # ROOM_TTL_SECONDS: "${ROOM_TTL_SECONDS:-1800}" # 余潮信使离线准备室和结算房间的保留秒数
+      # SAVE_INTERVAL_SECONDS: "${SAVE_INTERVAL_SECONDS:-5}" # 余潮信使联机自动存档间隔（秒）
+      # MAX_ROOMS: "${MAX_ROOMS:-64}" # 余潮信使有玩家在线的房间数上限
+      # TURN_SECONDS: "${TURN_SECONDS:-45}" # 萌岛大亨每步操作的限时（秒）
+      # RECONNECT_SECONDS: "${RECONNECT_SECONDS:-90}" # 萌岛大亨断线后自动接回原位的时限（秒）
+    # restart: "${RESTART_POLICY:-unless-stopped}" # 容器退出后自动重启，手动停止除外
