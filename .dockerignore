@@ -9,3 +9,8 @@
 !tsconfig.json
 !scripts/
 !web/
+**/*_test.go
+**/*.map
+games/*/tests/
+games/*/README.md
+internal/testdb/

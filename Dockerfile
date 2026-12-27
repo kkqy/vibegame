@@ -20,6 +20,7 @@ ARG TARGETOS
 ARG TARGETARCH
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/vibegame ./cmd/vibegame
 
+# 发布镜像只从构建阶段取 Go 可执行文件和网页产物。
 FROM alpine:3.23
 WORKDIR /app
 COPY --from=server /out/vibegame ./vibegame
