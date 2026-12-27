@@ -89,7 +89,7 @@ docker compose up -d --build --wait
 
 反向代理需把站点根路径和各子路径转到同一服务，保留原始 `Host`，为 `/ws/` 转发 WebSocket 升级请求。浏览器语音需要 HTTPS 或本机地址，并需要允许使用麦克风。[健康检查](http://localhost:8080/health) 返回 `{"ok":true}`。
 
-[镜像工作流](.github/workflows/image.yml) 在推送和拉取请求时自动检查代码及部署。需要发布时，在 GitHub Actions 手动运行并勾选 `publish`。验证通过后会构建 Linux AMD64 和 ARM64 镜像，并推送到当前仓库的 GHCR。默认分支的手动发布会更新 `latest`。
+[镜像工作流](.github/workflows/image.yml) 在推送到 `master` 或 `main` 后自动验证代码和 Compose 部署。验证通过后，工作流会将 Linux AMD64 和 ARM64 镜像发布到 GHCR，标签为 `sha-<提交短哈希>`。默认分支还会更新 `latest`。拉取请求只运行验证。手动运行工作流时，勾选 `publish` 即可在验证通过后发布。
 
 已有可拉取的镜像时，在 `.env` 中填写 `IMAGE=ghcr.io/kkqy/vibegame:latest` 或自己的镜像地址，再执行 `docker compose up -d --no-build --pull always --wait`。
 
