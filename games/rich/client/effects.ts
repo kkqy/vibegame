@@ -106,7 +106,7 @@ export function guide(s: Tools, world: T.Scene, tiles: Tile[]) {
   const flag = s.mesh()
   flag.castShadow = false
   const end = new T.Mesh(
-    new T.RingGeometry(0.577, 0.664, 4, 1, Math.PI / 4),
+    new T.RingGeometry(0.403, 0.486, 36),
     new T.MeshBasicMaterial({ color: '#ffcb14' }),
   )
   end.rotation.x = -Math.PI / 2

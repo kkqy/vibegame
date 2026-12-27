@@ -98,9 +98,9 @@ export function traffic(
         const u = (t * 0.052 + i * 0.2) % 1
         const q = i % 2 ? 1 : -1
         m.position.set(
-          -rx - 3.6 + 6.72 * u,
+          -rx - 2.25 + 5.31 * u,
           -0.581 + 0.036 * Math.sin(t * 3 + i),
-          -0.57 + 0.47 * u + 0.18 * q,
+          -0.62 + 1.56 * u + 0.134 * q,
         )
         m.rotation.y = t * 0.35 + i
         m.rotation.z = 0.082 * Math.sin(t * 2.43 + i)

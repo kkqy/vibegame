@@ -4,16 +4,16 @@ import { cost, rent, type Game } from '../shared/game.ts'
 
 export const routeColors = ['#087bf4', '#ff7034']
 const palette = {
-  start: '#ff7348',
-  gold: '#ffb022',
-  event: '#9860e9',
-  visit: '#fa5d87',
-  gift: '#f95f9e',
-  shop: '#0cb98f',
-  tax: '#6196c9',
-  portal: '#5a52e6',
+  start: '#ee643e',
+  gold: '#ffb32f',
+  event: '#8763d5',
+  visit: '#ed5579',
+  gift: '#eb689a',
+  shop: '#13a289',
+  tax: '#527dad',
+  portal: '#635bc9',
   land: '#ffefd0',
-  fork: '#155ca7',
+  fork: '#185398',
 }
 const paper = ['#fff3d9', '#fff5e7', '#e5f6ff', '#fff1dd', '#ffebb7', '#dee2ff', '#fff3ce', '#e6e2ff']
 export const cells = 8,
@@ -28,15 +28,19 @@ export function paint(ctx: CanvasRenderingContext2D, g: Game, i: number, me: num
   ctx.save()
   ctx.translate((i % cells) * s, Math.floor(i / cells) * s)
   const base = l.owner >= 0 ? colors[l.owner] : kind === 'land' ? paper[g.map] : palette[kind]
+  ctx.fillStyle = paper[g.map]
+  ctx.fillRect(0, 0, s, s)
   const grad = ctx.createLinearGradient(0, 0, 0, s)
   grad.addColorStop(
     0,
     '#' + new T.Color(base).lerp(new T.Color('#fff'), kind === 'land' ? 0.18 : 0.21).getHexString(),
   )
-  grad.addColorStop(0.77, base)
-  grad.addColorStop(1, '#' + new T.Color(base).multiplyScalar(0.86).getHexString())
+  grad.addColorStop(0.62, base)
+  grad.addColorStop(1, '#' + new T.Color(base).multiplyScalar(0.72).getHexString())
   ctx.fillStyle = grad
-  ctx.fillRect(0, 0, s, s)
+  ctx.beginPath()
+  ctx.arc(96, 96, kind === 'land' && l.owner < 0 ? 92 : 84, 0, Math.PI * 2)
+  ctx.fill()
   ctx.lineJoin = ctx.lineCap = 'round'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -86,8 +90,8 @@ export function paint(ctx: CanvasRenderingContext2D, g: Game, i: number, me: num
   if (kind === 'land') {
     const owned = l.level !== 0
     const price = String(owned ? rent(g, i) : cost(g, i, g.players[me]))
-    ctx.fillStyle = owned ? '#ffffff' : '#2e4561'
-    ctx.font = '1000 ' + (price.length > 3 ? 51 : 62) + 'px sans-serif'
+    ctx.fillStyle = owned ? '#ffffff' : '#34455e'
+    ctx.font = '900 ' + (price.length > 3 ? 54 : 65) + 'px sans-serif'
     if (owned) {
       ctx.shadowColor = '#20385b66'
       ctx.shadowBlur = 4
@@ -95,12 +99,12 @@ export function paint(ctx: CanvasRenderingContext2D, g: Game, i: number, me: num
       for (let j = 0; j < l.level; j++) star('#fff56c', 96 + 30 * (j - (l.level - 1) / 2), 56, 15.5)
     }
     if (owned) ctx.fillStyle = '#fff'
-    ctx.fillText(price, 96, owned ? 112 : 98, 130)
+    ctx.fillText(price, 96, owned ? 113 : 98, 128)
     ctx.shadowColor = 'transparent'
   } else if (kind === 'start') {
-    for (let j = 0; j < 8; j++) box(j % 2 ? '#fffde1' : '#413b5e', 36 + j * 15, 40, 15, 18)
-    ctx.font = '1000 53px sans-serif'
-    ctx.fillText('起点', 96, 106)
+    for (let j = 0; j < 8; j++) box(j % 2 ? '#fffde1' : '#413b5e', 48 + j * 12, 41, 12, 14)
+    ctx.font = '1000 55px sans-serif'
+    ctx.fillText('起点', 96, 105)
   } else if (kind === 'shop') {
     box('#fdefc3', 47, 64, 98, 65, 9)
     box('#7a492b', 59, 80, 74, 29, 4)
@@ -163,13 +167,15 @@ export function paint(ctx: CanvasRenderingContext2D, g: Game, i: number, me: num
     ctx.save()
     ctx.translate(96, 96)
     ctx.rotate(Math.atan2(t.plot.z - t.z, t.plot.x - t.x))
-    box(districts[t.zone], 78, -48, 21, 96, 6)
+    ctx.beginPath()
+    ctx.strokeStyle = districts[t.zone]
+    ctx.lineWidth = 15
+    ctx.arc(0, 0, 83, -0.6, 0.6)
+    ctx.stroke()
     ctx.restore()
   }
-  if (kind !== 'fork')
-    for (const j of t.next) {
-      const q = tiles[j]
-      chevron(q.x - t.x, q.z - t.z, 86, 14, kind === 'land' && l.owner < 0 ? '#a68b68' : '#fffcec')
-    }
+  const q = tiles[t.next[0]]
+  if (kind !== 'fork' && (kind === 'start' || t.back.some(j => tiles[j].x !== q.x && tiles[j].z !== q.z)))
+    chevron(q.x - t.x, q.z - t.z, 84, 13, kind === 'land' && l.owner < 0 ? '#908467' : '#fffcec')
   ctx.restore()
 }

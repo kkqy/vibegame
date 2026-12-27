@@ -143,31 +143,30 @@ export type Tile = Point & {
   lane: string
 }
 
-export const boards: Tile[][] = routes.map(({ start, path, streets, plots }, m) => {
+const facilities: Record<string, Tile['kind']> = {
+  起: 'start',
+  卡: 'gift',
+  店: 'shop',
+  宝: 'gold',
+  奇: 'event',
+  修: 'tax',
+  邀: 'visit',
+  跃: 'portal',
+  岔: 'fork',
+}
+
+export const boards: Tile[][] = routes.map(({ start, path, blocks, streets }, m) => {
   const main = trace(...start, path)
   main.unshift(main.pop()!)
-  const half = main.length / 2
-  const kinds: Record<number, Tile['kind']> = {
-    0: 'start',
-    3: 'gift',
-    6: 'gold',
-    9: 'shop',
-    12: 'visit',
-    15: 'event',
-    17: 'tax',
-    [half]: m === 7 ? 'portal' : 'gold',
-    [half + 2]: 'event',
-    [half + 5]: 'gift',
-    [half + 8]: 'tax',
-    [half + 11]: 'shop',
-    [half + 14]: 'visit',
-    [half + 17]: 'gift',
-  }
-  if (m === 6) kinds[32] = 'gold'
-  if (m === 7) kinds[29] = 'visit'
-  const tile = (p: Point, kind: Tile['kind'], zone: number, lane = ''): Tile => ({
+  const tile = (p: Point, code: string, zone: number, lane = ''): Tile => ({
     ...p,
-    kind,
+    kind: facilities[code] ?? 'land',
+    plot: facilities[code]
+      ? undefined
+      : {
+          x: p.x + Number(code === '东') - Number(code === '西'),
+          z: p.z + Number(code === '南') - Number(code === '北'),
+        },
     zone,
     lane,
     next: [],
@@ -177,25 +176,23 @@ export const boards: Tile[][] = routes.map(({ start, path, streets, plots }, m) 
     price: 0,
     name: '',
   })
-  const tiles = main.map((p, i) => tile(p, kinds[i] ?? 'land', Math.floor((4 * i) / main.length)))
+  const tiles: Tile[] = []
+  for (const [zone, block] of blocks.entries()) {
+    for (const code of block) tiles.push(tile(main[tiles.length], code, zone))
+  }
   function link(a: number, b: number) {
     tiles[a].next.push(b)
     tiles[b].back.push(a)
   }
   main.forEach((_, i) => link(i, (i + 1) % main.length))
   // 按连接顺序铺支路。后铺的路也可以汇入前一条支路，形成十字路口。
-  for (const [n, [x, z, path, straight, side]] of streets.entries()) {
+  for (const [x, z, path, straight, side, stops] of streets) {
     const points = trace(x, z, path)
     const end = points.pop()!
     const from = tiles.findIndex((p) => p.x === x && p.z === z)
     const to = tiles.findIndex((p) => p.x === end.x && p.z === end.z)
-    tiles[from].kind = 'fork'
     tiles[from].exits = [straight, side]
     tiles[to].entries = [straight, side]
-    const stops: Tile['kind'][] =
-      n % 2 === 0
-        ? ['land', 'event', 'land', 'gift', 'land', 'tax', 'land', 'visit', 'land', 'land']
-        : ['gift', 'land', 'tax', 'land', 'gold', 'land', 'event', 'land', 'shop', 'land', 'land']
     let last = from
     for (const [k, p] of points.entries()) {
       const zone = k * 2 < points.length ? tiles[from].zone : tiles[to].zone
@@ -212,12 +209,9 @@ export const boards: Tile[][] = routes.map(({ start, path, streets, plots }, m) 
     t.x -= cx
     t.z -= cz
     t.name = tileNames[t.kind]
-    if (t.kind !== 'land') continue
-    const d = plots[i]
-    t.plot = {
-      x: t.x + Number(d === 'E') - Number(d === 'W'),
-      z: t.z + Number(d === 'S') - Number(d === 'N'),
-    }
+    if (!t.plot) continue
+    t.plot.x -= cx
+    t.plot.z -= cz
     t.name = maps[m].streets[t.zone] + '路街湾巷桥道里苑坊港园滩坡亭台'[serial[t.zone]++]
     t.price = 400 + t.zone * 100 + ((m + i) % 3) * 100
   }

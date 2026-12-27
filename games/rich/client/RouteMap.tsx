@@ -1,13 +1,15 @@
 import { useState, type CSSProperties } from 'react'
+import { Home } from 'lucide-react'
 import { boards, colors, districts, maps, cards, type Card } from '../shared/world.ts'
 import { cost, rent, type Game } from '../shared/game.ts'
 import { cardEffect, landing } from './forecast.ts'
+import { channels, landmarks } from './geography.ts'
 import { itineraries } from './itinerary.ts'
 import './route.css'
 
 const icons = {
   start: '起',
-  land: '宅',
+  land: <Home aria-hidden />,
   gift: '卡',
   event: '?',
   gold: '★',
@@ -82,6 +84,11 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
   const home = g?.lots[selected]
   const width = Math.max(...tiles.map((t) => t.x)) * 2 + 1,
     height = Math.max(...tiles.map((t) => t.z)) * 2 + 1
+  const [mx, mz, size] = landmarks[map]
+  const coast = tiles
+    .filter((t) => !t.lane)
+    .map((t) => [t.x + width / 2, t.z + height / 2].join(','))
+    .join(' ')
   const owner = home?.owner ?? -1
   const price = g ? cost(g, selected, g.players[seat]) : Math.round(info.price * (map === 1 ? 0.8 : 1))
   const danger = plan.steps.slice(1, -1).some((i) => g?.traps[i])
@@ -102,13 +109,41 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
         style={
           {
             '--water': maps[map].sea,
-            aspectRatio: width + '/' + height,
+            '--ratio': width / height,
+            aspectRatio: width / height,
             gridTemplateColumns: 'repeat(' + width + ',1fr)',
             gridTemplateRows: 'repeat(' + height + ',1fr)',
           } as CSSProperties
         }
       >
         <svg viewBox={'0 0 ' + width + ' ' + height} aria-hidden>
+          <polygon
+            points={coast}
+            stroke="#c4f4ed"
+            strokeWidth="1.12"
+            strokeLinejoin="round"
+            fill="none"
+            opacity=".32"
+          />
+          <polygon
+            points={coast}
+            stroke={maps[map].land}
+            strokeWidth=".89"
+            strokeLinejoin="round"
+            fill={maps[map].land}
+            opacity=".8"
+          />
+          {channels(map).map((stream, i) => (
+            <polyline
+              key={i}
+              points={stream.map(([x, z]) => [x + 0.5, z + 0.5].join(',')).join(' ')}
+              stroke={map === 4 ? '#24b9c8' : maps[map].sea}
+              strokeWidth=".72"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          ))}
           {tiles.map((t, i) => (
             <g key={i} transform={'translate(' + (t.x + width / 2) + ' ' + (t.z + height / 2) + ')'}>
               {(reverse ? t.back : t.next).map((n, j) => {
@@ -120,7 +155,7 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
                   <g key={j} transform={'rotate(' + (Math.atan2(dz, dx) * 180) / Math.PI + ')'}>
                     <path
                       d="M0 0H1"
-                      stroke={chosen ? '#ffe94e' : '#c2e8f7'}
+                      stroke={chosen ? '#ffe34a' : '#f3fbff'}
                       strokeWidth={chosen ? 0.39 : 0.26}
                     />
                     <path
@@ -137,6 +172,16 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
             </g>
           ))}
         </svg>
+        <span
+          className="atlasLandmark"
+          aria-hidden
+          style={{
+            left: ((mx + 0.5) * 100) / width + '%',
+            top: ((mz + 0.5) * 100) / height + '%',
+            width: (size * 415) / width + '%',
+            backgroundPosition: (map % 2) * 100 + '% ' + (Math.floor(map / 2) * 100) / 3 + '%',
+          }}
+        />
         {tiles.map((t, i) => {
           const l = g?.lots[i]
           const color = l?.level ? colors[l.owner] : t.kind === 'land' ? districts[t.zone] : tones[t.kind]
@@ -159,7 +204,9 @@ export function RouteMap({ map, game: g, seat = 0, inspect, aim, initial, marked
                 choose(0)
               }}
             >
-              <b style={{ background: color }}>{g?.traps[i] ? '!' : l?.level || icons[t.kind]}</b>
+              <b className={t.kind === 'land' ? 'land' : undefined} style={{ background: color }}>
+                {g?.traps[i] ? '!' : l?.level || icons[t.kind]}
+              </b>
               {here.length > 0 && (
                 <span className="pips">
                   {here.map((p) => (

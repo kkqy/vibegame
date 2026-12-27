@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react'
 import * as T from 'three'
-import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
-import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { boards, maps, type Point } from '../shared/world.ts'
 import { directions, type Game } from '../shared/game.ts'
 import { rendererFor } from './renderer.ts'
@@ -72,6 +71,7 @@ function scene(
         tint: { value: new T.Color(maps[id].sea) },
         night: { value: night ? 1 : 0 },
         desert: { value: id === 4 ? 1 : 0 },
+        oasisCenter: { value: new T.Vector2(2.66, 0.01) },
       },
       vertexShader: `
       varying vec2 v;
@@ -83,6 +83,7 @@ function scene(
       uniform float time;
       uniform float night;
       uniform float desert;
+      uniform vec2 oasisCenter;
       void main(){
         vec2 p=v;
         float u=length(v);
@@ -101,7 +102,7 @@ function scene(
           float slope=sin(ridge)-.29*sin(ridge*2.+.46);
           vec3 dune=tint*(.98+.12*slope+.026*drift);
           dune+=vec3(.021,.058,.068)*smoothstep(.71,1.17,slope);
-          float oasis=1.-smoothstep(2.54,2.98,length(v-vec2(-3.,.33))+.074*a);
+          float oasis=1.-smoothstep(2.54,2.98,length(v-oasisCenter)+.074*a);
           rgb=mix(dune,vec3(.019,.706,.829)*(.84+a*.072+sun*.41),oasis);
         }
         gl_FragColor=vec4(rgb,1.);
@@ -113,19 +114,20 @@ function scene(
   floor.rotation.x = -Math.PI / 2
   floor.position.y = -0.6
   world.add(floor)
-  const tileGeo = mergeVertices(new RoundedBoxGeometry(0.955, 0.203, 0.955, 1, 0.052).deleteAttribute('uv'))
+  // 圆形站牌嵌在连续的路面上，路口留出空隙，归属色只落在对应的站牌上。
+  const tileGeo = new T.CylinderGeometry(0.441, 0.461, 0.203, 36)
   const Paint = fast ? T.MeshLambertMaterial : T.MeshStandardMaterial
-  const road = new T.InstancedMesh(tileGeo, new Paint({ color: '#fff3dd' }), tiles.length)
+  const road = new T.InstancedMesh(tileGeo, new Paint({ color: night ? '#aca6da' : '#e6c792' }), tiles.length)
   road.castShadow = road.receiveShadow = true
   const sheet = document.createElement('canvas')
   sheet.width = sheet.height = cells * side
   const pen = sheet.getContext('2d')!
   const texture = new T.CanvasTexture(sheet)
   texture.colorSpace = T.SRGBColorSpace
-  texture.userData.width = cells * 0.865
+  texture.userData.width = cells * 0.872
   texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
-  const square = new T.PlaneGeometry(0.865, 0.865)
-  square.rotateX(-Math.PI / 2)
+  const disc = new T.RingGeometry(0, 0.436, 36)
+  disc.rotateX(-Math.PI / 2)
   const atlasMat = new Paint({ map: texture, emissiveMap: texture, emissive: '#54545a' })
   const properties: (T.Mesh | null)[] = [],
     traps: (T.Mesh | null)[] = []
@@ -133,7 +135,7 @@ function scene(
   const marks: Record<string, T.Mesh> = {}
   const faces = tiles.map(({ x, z }, i) => {
     road.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 0.009, z))
-    const face = square.clone()
+    const face = disc.clone()
     const uv = face.getAttribute('uv')
     for (let j = 0; j < uv.count; j++)
       uv.setXY(j, ((i % cells) + uv.getX(j)) / cells, 1 - (Math.floor(i / cells) + 1 - uv.getY(j)) / cells)
@@ -141,7 +143,7 @@ function scene(
   })
   const signs = new T.Mesh(mergeGeometries(faces), atlasMat)
   signs.receiveShadow = true
-  square.dispose()
+  disc.dispose()
   world.add(road, signs)
   if (cpu) for (const obj of [ground, decor, landmark, road, signs]) obj.userData.fixed = true
   const team = initial.players.map((p, i) => figure(s, p.hero, i))
@@ -180,8 +182,9 @@ function scene(
   const border = new T.RingGeometry(0.616, 0.716, 4, 1, Math.PI / 4)
   border.rotateX(-Math.PI / 2)
   const glow = new T.MeshBasicMaterial({ color: '#ffd522', transparent: true, depthWrite: false })
-  const parcel = new T.Mesh(border, glow),
-    entrance = parcel.clone()
+  const parcel = new T.Mesh(border, glow)
+  const entrance = new T.Mesh(new T.RingGeometry(0.423, 0.493, 36), glow)
+  entrance.rotation.x = -Math.PI / 2
   let hover = -1
   world.add(parcel, entrance)
   const effects = new T.InstancedMesh(new T.OctahedronGeometry(0.058), new T.MeshBasicMaterial(), 72)
@@ -221,13 +224,12 @@ function scene(
   const lights = routeColors.map((color, i) => {
     const group = new T.Group()
     world.add(group)
-    const ring = new T.RingGeometry(0.368, 0.477, 4, 1, Math.PI / 4)
+    const ring = new T.RingGeometry(0.382, 0.464, 36)
     const border = new T.MeshBasicMaterial({ color })
     for (let k = 0; k < 12; k++) {
       const mark = new T.Group()
       const line = new T.Mesh(ring, border)
       line.rotation.x = -Math.PI / 2
-      line.scale.setScalar(1.354)
       mark.add(line)
       group.add(mark)
     }
@@ -382,7 +384,7 @@ function scene(
           const { x, z } = tile.plot
           m.position.set(x, 0.028, z)
           m.rotation.y = Math.atan2(tile.x - x, tile.z - z)
-          if (!l.level) m.scale.setScalar(0.894)
+          if (!l.level) m.scale.setScalar(0.785)
           m.userData.tile = i
           m.userData.fixed = cpu
           properties[i] = m
@@ -419,7 +421,7 @@ function scene(
     if (dirty || g.phase === 'move' || last?.phase === 'move') renderer.shadowMap.needsUpdate = true
     last = g
   }
-  const homeAngle = () => (host.clientWidth < host.clientHeight ? -Math.PI / 2 + 0.069 : 0.198)
+  const homeAngle = () => (host.clientWidth < host.clientHeight ? -Math.PI / 2 + 0.069 : 0.17)
   let orbit = homeAngle(),
     angle = orbit,
     yaw = 0,
@@ -467,7 +469,7 @@ function scene(
       texture.needsUpdate = true
     }
     const factor = blend / (1 + distance * 0.18)
-    tilt = T.MathUtils.lerp(w < h ? 1.042 : 0.894, w < h ? 0.75 : 0.654, factor)
+    tilt = T.MathUtils.lerp(w < h ? 1.042 : 0.926, w < h ? 0.75 : 0.654, factor)
     let unit = T.MathUtils.lerp(whole, close, factor) / zoom
     let fx = focus.x * blend,
       fz = focus.z * blend
@@ -513,7 +515,7 @@ function scene(
       si = Math.abs(Math.sin(orbit))
     const spanX = 2 * (bounds[0] * co + bounds[1] * si) + (mobile ? 3.16 : 2.89)
     const spanY =
-      (2 * (bounds[1] * co + bounds[0] * si) + (mobile ? 2.67 : 1.38)) * Math.sin(mobile ? 1.042 : 0.894) +
+      (2 * (bounds[1] * co + bounds[0] * si) + (mobile ? 2.67 : 1.38)) * Math.sin(mobile ? 1.042 : 0.926) +
       (mobile ? 0.67 : 0.54)
     const target = host.querySelector('.safe')!.getBoundingClientRect()
     const rect = host.getBoundingClientRect()
@@ -699,8 +701,13 @@ function scene(
       let scale = active ? 1.08 - (plotFocus ? 0.204 * routeZoom : 0) : 0.9
       if (crowd.length > 1 && !moving) {
         // 同格时沿画面横向站开，旋转棋盘仍能看清每位角色。
-        const side = (j - (crowd.length - 1) / 2) * (crowd.length === 4 ? 0.45 : 0.563)
+        const side = (j - (crowd.length - 1) / 2) * (crowd.length === 4 ? 0.405 : 0.49)
         const front = 0.23 - Math.abs(side) * 0.45
+        // 起点的两条路都在北侧和东侧，同格的棋子向外站，露出相邻的格子。
+        if (p.pos === 0) {
+          x -= 0.23
+          z += 0.23
+        }
         x += Math.cos(angle) * side + Math.sin(angle) * front
         z += -Math.sin(angle) * side + Math.cos(angle) * front
         scale *= [1, 0.85, 0.8, 0.72, 0.63][crowd.length]

@@ -81,15 +81,26 @@ export function island(s: Tools, map: number, fast = false) {
     ball('#ffcddd', x, 0.86 * h, z, 0.356 * h)
   }
   function rock(x: number, z: number, size: number) {
-    const c = map === 2 ? '#e6f9ff' : map === 3 ? '#ffd4e8' : '#90a6af'
+    const c = map === 2 ? '#e6f9ff' : map === 3 ? '#ffd4e8' : map === 6 ? '#7eaa8d' : '#79a2a2'
     ball(c, x, -0.61, z, size, size * 0.608, size * 0.87)
     ball(c, x + 0.66 * size, -0.62, z + 0.42 * size, size * 0.66, size * 0.51, size * 0.67)
     ball(c, x + 0.86 * size, -0.61, z - 0.53 * size, size * 0.37)
-    ball('#b7f6ff', x, -0.59, z, size * 1.27, 0.025, size * 1.12)
+    ball(map === 3 ? '#ffbccf' : map === 6 ? '#91ddbe' : '#8de7f4', x, -0.59, z, size * 1.27, 0.025, size * 1.12)
   }
   place(x0, 0.068, z0, size, 0.083, () => {
     if (map === 0) {
-      // 椰风海岸的螺旋灯塔与观景台。
+      // 灯塔前的步道伸向海湾，沿平台用缆绳围出观景台。
+      tube('#ac8761', 0, -0.215, 0, 1.12, 0.32, 1.055, 28)
+      tube('#ffe2a0', 0, -0.052, 0, 1.07, 0.085, 1.033, 28)
+      for (let i = 0; i < 7; i++) {
+        const a = 0.53 + i * 0.87
+        const x = Math.sin(a), z = Math.cos(a)
+        tube(wood, x, 0.122, z, 0.048, 0.31)
+        tube(white, x, 0.223, z, 0.049, 0.053)
+        if (i) rod('#fffbda', x, 0.16, z, Math.sin(a - 0.87), 0.16, Math.cos(a - 0.87), 0.024)
+      }
+      for (let i = 0; i < 4; i++)
+        box('#f6cc85', 0.028 * i, 0.069 - i * 0.055, 0.94 + i * 0.18, 0.56, 0.082, 0.171, 0, i * 0.096)
       tube('#d3b793', 0, -0.02, 0, 0.85, 0.26, 0.77)
       for (let j = 0; j < 5; j++)
         tube(j % 2 ? red : white, 0, 0.28 + j * 0.33, 0, 0.63 - 0.048 * j, 0.34, 0.58 - 0.048 * j)
@@ -126,6 +137,14 @@ export function island(s: Tools, map: number, fast = false) {
       box('#ffecca', 0, 0.544, 0.549, 0.413, 0.067, 0.141)
       lamp(x0, 2.116 * size + 0.068, z0 + 0.322 * size, 1.331 * size, '#ffbc39')
     } else if (map === 1) {
+      box('#907d86', 0, -0.173, 0, 2.22, 0.231, 2.12)
+      for (let i = 0; i < 5; i++)
+        box('#efcbc4', 0, -0.058 - 0.024 * i, 0.83 + i * 0.226, 1.13, 0.078, 0.212, 0.02)
+      for (const k of [-1, 1]) {
+        tube('#777889', k * 0.884, -0.034, 1.311, 0.126, 0.28, 0.113, 6)
+        box('#ffda72', k * 0.884, 0.195, 1.311, 0.214, 0.208, 0.214)
+        tube('#444565', k * 0.884, 0.361, 1.311, 0.237, 0.183, 0.034, 4)
+      }
       for (let i = 0; i < 3; i++) {
         const h = i * 0.61
         box(white, 0, h + 0.16, 0, 1.42 - 0.15 * i, 0.59, 1.34 - 0.15 * i)
@@ -164,6 +183,15 @@ export function island(s: Tools, map: number, fast = false) {
       box(red, 0, 1, 1.57, 1.72, 0.14, 0.184)
       box('#383259', 0, 1.103, 1.57, 1.858, 0.071, 0.2)
     } else if (map === 2) {
+      // 冰堡建在分层的冰台上，正对桥外的冰湖。
+      for (let i = 0; i < 3; i++)
+        tube(i === 1 ? '#93cff6' : '#f8fdff', 0, -0.239 + i * 0.082, -0.063, 1.861 - i * 0.136, 0.101, 1.814 - i * 0.136, 12)
+      for (const k of [-1, 1]) {
+        const x = k * 0.897
+        rod('#315b9d', x, -0.1, 0.869, x, 0.816, 0.869, 0.032)
+        box('#439af3', x + k * 0.136, 0.644, 0.869, 0.29, 0.225, 0.032)
+        bud(yellow, x, 0.82, 0.869, 0.046)
+      }
       for (let j = -2; j <= 2; j++) {
         const h = [1.964, 1.18, 1.587][Math.abs(j)],
           x = j * 0.567,
@@ -185,6 +213,12 @@ export function island(s: Tools, map: number, fast = false) {
       box('#3067ae', 0, 0.135, 0.049, 0.387, 0.51, 0.327)
       for (let i = 0; i < 3; i++) box('#9dddf6', 0, -0.111, 0.357 + i * 0.181, 0.714, 0.112, 0.173)
     } else if (map === 3) {
+      tube('#b95681', 0, -0.151, 0, 1.698, 0.137, 1.756, 36)
+      tube('#fff3ea', 0, -0.093, 0, 1.72, 0.064, 1.761, 36)
+      for (let i = 0; i < 24; i++) {
+        const a = i * tau / 24
+        box(i % 2 ? '#ff70a2' : '#5be1d4', 1.637 * Math.sin(a), -0.046, 1.637 * Math.cos(a), 0.125, 0.051, 0.063, 0, a + 0.44)
+      }
       for (let j = 0; j < 3; j++) {
         const y = j * 0.525,
           r = 1.42 - j * 0.373
@@ -201,6 +235,7 @@ export function island(s: Tools, map: number, fast = false) {
       rod('#52bb34', 0, 2.161, 0, 0.202, 2.584, 0, 0.042)
       ball('#7dc332', 0.196, 2.397, 0, 0.203, 0.087, 0.123, 0.386)
     } else if (map === 4) {
+      box('#eab052', 0, -0.15, -0.08, 2.73, 0.17, 2.73)
       for (const [x, z, r] of [[0, -0.08, 1.815]]) {
         tube('#ffb84b', x, r * 0.54 - 0.15, z, r, r * 1.09, 0, 4, Math.PI / 4)
         tube(yellow, x, r * 0.95 - 0.144, z, r * 0.259, r * 0.28, 0, 4, Math.PI / 4)
@@ -209,6 +244,8 @@ export function island(s: Tools, map: number, fast = false) {
           box('#e69741', x, r * i * 0.187 - 0.153, z, w * 1.428, 0.029, w * 1.428, 0)
         }
       }
+      for (let i = 0; i < 10; i++)
+        box('#ffe080', 0, 0.462 + 0.101 * i, 0.923 - i * 0.065, 0.488 - i * 0.025, 0.109, 0.154, 0)
       for (const k of [-1, 1]) {
         tube('#cb8532', 0.54 * k, 0.036, 1.362, 0.156, 0.382, 0.086, 4)
         tube(yellow, 0.54 * k, 0.282, 1.362, 0.129, 0.138, 0, 4)
@@ -224,6 +261,18 @@ export function island(s: Tools, map: number, fast = false) {
       for (let i = 0; i < 3; i++)
         box('#f8b14c', 0, 0.077 - i * 0.043, 1.399 + i * 0.102, 0.557 + 0.055 * i, 0.066, 0.138, 0)
     } else if (map === 5) {
+      // 塔群环绕中央广场，内圈是步行街，外圈为灯带。
+      box('#26285c', 0, -0.115, 0, 4.354, 0.159, 3.36, 0.27)
+      box('#434690', 0, -0.032, 0, 4.106, 0.024, 3.12)
+      tube('#695fc2', 0, 0.006, 0, 1.008, 0.068, 0.981, 32)
+      tube('#3bcfec', 0, 0.044, 0, 0.759, 0.024, 0.752, 32)
+      tube('#343670', 0, 0.068, 0, 0.637, 0.042, 0.615, 32)
+      for (const k of [-1, 1]) {
+        box('#3beafd', k * 1.296, 0.01, 1.48, 1.346, 0.024, 0.047)
+        box('#ec7ecb', k * 1.296, 0.01, -1.48, 1.346, 0.024, 0.047)
+        for (let i = -3; i <= 3; i++)
+          box('#bbbce6', 0.128 * i, 0.011, 1.267 * k, 0.058, 0.023, 0.362)
+      }
       for (let i = -2; i <= 2; i++) {
         const h = 1 + 1.14 * (0.5 + 0.5 * Math.cos(i * 5)),
           x = i * 0.881,
@@ -251,6 +300,15 @@ export function island(s: Tools, map: number, fast = false) {
         }
       }
     } else if (map === 6) {
+      // 蘑菇屋前的木篱留出中央入口。
+      for (const k of [-1, 1]) {
+        for (let i = 0; i < 5; i++) {
+          const x = (0.644 + i * 0.233) * k, z = 1.464 - 0.071 * i
+          box(wood, x, 0.038, z, 0.106, 0.431, 0.089)
+          bud('#e8ac58', x, 0.265, z, 0.076, 0.045, 0.073)
+        }
+        box('#e39d4f', 1.11 * k, 0.133, 1.349, 1.12, 0.088, 0.069, 0, 0.296 * k)
+      }
       for (const [x, z, h] of [
         [0, 0, 1.61],
         [-1.14, 0.743, 0.51],
@@ -297,6 +355,11 @@ export function island(s: Tools, map: number, fast = false) {
         }
       }
     } else {
+      tube('#3c3678', 0, -0.148, 0, 1.592, 0.146, 1.561, 32)
+      for (let i = 0; i < 24; i++) {
+        const a = i * tau / 24
+        box(i % 3 ? '#a297fe' : '#47fcff', Math.sin(a) * 1.422, -0.064, Math.cos(a) * 1.422, 0.253, 0.06, 0.118, 0, a)
+      }
       tube('#6465ae', 0, -0.073, 0, 1.312, 0.245)
       tube('#70eafb', 0, 0.043, 0, 1.081, 0.072)
       tube(white, 0, 1.103, 0, 0.547, 1.524, 0.421)
@@ -321,78 +384,63 @@ export function island(s: Tools, map: number, fast = false) {
     }
   })
   const landmark = s.mesh()
-  // 在每处房产前留一条有街区颜色的门廊。玩家和路障始终站在门外的路面。
+  // 房前的小径连到同色的门牌。岛上的路只连接真实出口，支路沿用街区色描边。
+  const paving = ['#ffe5a7', '#f8dfba', '#c1e3ff', '#fff8cd', '#f8d182', '#847bca', '#e6bd7b', '#8d86dc'][map]
+  const edge = ['#cd904e', '#c48270', '#80abcd', '#e9889b', '#bc763f', '#474089', '#ae733a', '#58519b'][map]
+  const woodwork = map === 1 ? '#c92c33' : map === 2 ? '#7a8ab3' : night ? '#382f7f' : '#a95831'
+  const trim = night ? '#45f7fc' : map === 1 ? '#ff5c52' : '#ffe4ad'
   for (const [i, t] of tiles.entries()) {
     const { x, z, plot } = t
     if (t.kind === 'portal') lamp(x, 0.225, z, 0.989, '#62daff')
+    if (t.kind === 'start') {
+      tube(edge, x - 0.2, -0.054, z + 0.2, 0.7, 0.192, 0.675, 32)
+      tube(paving, x - 0.2, 0.036, z + 0.2, 0.625, 0.049, 0.614, 32)
+      for (let j = 0; j < 8; j++) {
+        const a = j * Math.PI / 4
+        bud(trim, x - 0.2 + 0.641 * Math.cos(a), 0.047, z + 0.2 + 0.641 * Math.sin(a), 0.033)
+      }
+    }
     if (plot) {
       const direction = Math.atan2(x - plot.x, z - plot.z)
       place(plot.x, 0, plot.z, 1, direction, () => {
-        const base = night ? '#505697' : map === 2 ? '#f0fbff' : map === 4 ? '#eab16b' : '#f1d2a2'
-        box(base, 0, -0.042, 0, 0.965, 0.11, 0.956, 0.093)
-        box(night ? '#737dc2' : map === 2 ? '#d8f6ff' : '#ffedc3', 0, 0.006, 0, 0.865, 0.033, 0.821, 0.066)
-        box(districts[t.zone], 0, 0.034, 0.456, 0.54, 0.041, 0.121, 0.04)
-        if (!night) {
-          for (const k of [-1, 1]) {
-            const tone = map === 2 ? white : map === 3 ? '#fa7bb7' : '#3fb141'
-            bud(tone, 0.363 * k, 0.095, 0.359, 0.111, 0.106, 0.096)
-            bud(
-              map === 2 ? '#aad8fc' : map === 3 ? '#9a72f8' : '#8cd422',
-              0.31 * k,
-              0.074,
-              0.397,
-              0.106,
-              0.067,
-              0.074,
-            )
-            if ((i + k) % 3 !== 1) bud(i % 2 ? white : '#ffbd26', 0.359 * k, 0.188, 0.354, 0.041)
-          }
-        } else for (const k of [-1, 1]) box('#72edf8', 0.358 * k, 0.036, 0.418, 0.173, 0.043, 0.058, 0)
-      })
-    }
-    const bridge = water(x, z) < 0.24
-    const woodwork =
-      map === 1 ? '#c92c33' : map === 2 ? '#7a8ab3' : map === 3 ? '#ad6045' : night ? '#382f7f' : '#af6334'
-    const trim = night ? '#45f7fc' : map === 1 ? '#ff5c52' : '#ffe4ad'
-    // 连续的路肩沿实际相连的边铺设，岔道处不设路缘。
-    for (const n of t.next) {
-      const q = tiles[n]
-      box(
-        night ? '#8681c3' : '#c5a282',
-        (x + q.x) / 2,
-        -0.029,
-        (z + q.z) / 2,
-        x === q.x ? 0.87 : 0.285,
-        0.101,
-        x === q.x ? 0.285 : 0.87,
-        0.027,
-      )
-    }
-    const joined = [...t.next, ...t.back].map((n) => tiles[n])
-    if (bridge) box(woodwork, x, -0.111, z, 0.995, 0.198, 0.995, 0.044)
-    for (const [dx, dz] of [
-      [0, 1],
-      [0, -1],
-      [-1, 0],
-      [1, 0],
-    ]) {
-      if (joined.some((v) => v.x === x + dx && v.z === z + dz)) continue
-      if (plot && plot.x === x + dx && plot.z === z + dz) continue
-      place(x, 0, z, 1, Math.atan2(dx, dz), () => {
-        if (bridge) {
-          box(woodwork, 0, 0.133, 0.485, 0.99, 0.069, 0.068, 0.029)
-          for (const k of [-1, 1]) {
-            box(woodwork, k * 0.375, -0.172, 0.486, 0.105, 0.864, 0.113, 0.031)
-            box(trim, k * 0.375, 0.258, 0.486, 0.125, 0.073, 0.13, 0.069)
-          }
-          box(trim, 0, 0.206, 0.482, 1, 0.039, 0.046, 0.025)
-        } else {
-          box(night ? '#555282' : '#ecc691', 0, 0.004, 0.471, 0.893, 0.099, 0.074, 0.043)
-          if (i % 3 === 0 && !t.plot) {
-            for (let j = -1; j <= 1; j++)
-              box(night ? '#71fcff' : white, j * 0.282, 0.061, 0.473, 0.219, 0.032, 0.081, 0.021)
+        box(edge, 0, -0.057, 0, 0.86, 0.124, 0.793, 0.23)
+        box(paving, 0, 0.006, 0, 0.813, 0.039, 0.788, 0.21)
+        box(districts[t.zone], 0, 0.028, 0.475, 0.4, 0.046, 0.335)
+        for (const k of [-1, 1]) {
+          if (night) box('#7cf2ff', k * 0.325, 0.044, 0.362, 0.123, 0.053, 0.043)
+          else {
+            bud(map === 2 ? white : map === 3 ? '#fc76a9' : '#5bb54a', 0.317 * k, 0.067, 0.342, 0.095)
+            if ((i + k) % 3 === 0) bud(white, 0.321 * k, 0.151, 0.348, 0.038)
           }
         }
+      })
+    }
+    const bridge = water(x, z) < 0.25
+    if (bridge) box(woodwork, x, -0.11, z, 0.92, 0.19, 0.92, 0.076)
+    for (const n of t.next) {
+      const q = tiles[n]
+      const mx = (x + q.x) / 2, mz = (z + q.z) / 2
+      const overWater = water(mx, mz) < 0.3
+      const lining = t.lane || q.lane ? districts[t.zone] : edge
+      place(mx, 0, mz, 1, Math.atan2(q.x - x, q.z - z), () => {
+        box(overWater ? woodwork : lining, 0, -0.054, 0, 0.719, 0.168, 0.82)
+        box(overWater ? trim : paving, 0, 0.024, 0, 0.609, 0.032, 0.83)
+        if (overWater)
+          for (const side of [-1, 1]) box(woodwork, 0, 0.051, side * 0.106, 0.777, 0.031, 0.177)
+      })
+    }
+    if (!bridge) continue
+    const joined = [...t.next, ...t.back].map(n => tiles[n])
+    for (const [dx, dz] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+      if (joined.some(v => v.x === x + dx && v.z === z + dz)) continue
+      if (plot && plot.x === x + dx && plot.z === z + dz) continue
+      place(x, 0, z, 1, Math.atan2(dx, dz), () => {
+        box(woodwork, 0, 0.107, 0.454, 1, 0.059, 0.068)
+        for (const k of [-1, 1]) {
+          box(woodwork, k * 0.384, -0.196, 0.454, 0.1, 0.821, 0.104)
+          box(trim, k * 0.384, 0.234, 0.454, 0.119, 0.065, 0.124)
+        }
+        box(trim, 0, 0.169, 0.454, 1, 0.043, 0.046)
       })
     }
   }
@@ -478,51 +526,82 @@ export function island(s: Tools, map: number, fast = false) {
       )
   }
   const busy = tiles.map(({ x, z }) => ({ x, z })).concat(plots)
+  // 横屏朝北，竖屏朝东。道路旁只铺低矮花草，高处的树冠和路灯单独安排。
+  const garden = [1.29, 1.29, 1.77, 1.51, 1.91, 2.15, 1.32, 1.56][map]
   let counter = 0
   for (let z = -rz - 1; z <= rz + 1; z++)
     for (let x = -rx - 1; x <= rx + 1; x++) {
-      const blocked = busy.some((p) => p.x === x && p.z === z)
-      if (blocked || shore(x, z) < 0.413 || Math.hypot(x - x0, z - z0) < (map === 5 ? 2.263 : size * 1.552))
+      if (busy.some((p) => p.x === x && p.z === z) || shore(x, z) < 0.413 || Math.hypot(x - x0, z - z0) < garden)
         continue
-      const n = 0.5 + 0.5 * Math.cos(11.2 * x + 3.76 * z),
-        i = counter++
-      // 不在重要格子下方和竖屏的前景栽种高树。
-      if (
-        tiles.some((t) => ((t.x === x && t.z === z - 1) || (t.x === x + 1 && t.z === z)) && t.kind !== 'land')
-      ) {
-        if (night) crystal(x, z, 0.267)
-        else if (map === 2) bud(white, x, -0.032, z, 0.291, 0.196, 0.23)
-        else if (map === 3) bud('#ff839a', x, -0.038, z, 0.223, 0.233, 0.219)
-        else bush(x, z, 0.261)
+      const i = counter++
+      if (i % 3 !== 0 || !busy.some((t) => (t.x === x && t.z === z - 1) || (t.x === x + 1 && t.z === z)))
         continue
-      }
-      if (map === 0) {
-        if ((i % 4 === 1 || i % 5 === 2) && z > 0) parasol(x, z, i % 2)
-        else if (n > 0.265) palmGarden(x, z, n)
-        else bush(x, z, 0.344)
-      } else if (map === 1) {
-        if (i % 4) sakura(x, z, 0.788 + 0.313 * n)
-        else lantern(x - 0.082, z, 0.82)
-      } else if (map === 2) {
-        if (i % 5 === 1) snowman(x, z)
-        else pine(x, z, 0.791 + 0.565 * n)
-      } else if (map === 3) {
-        if (n < 0.657) lollipop(x, z, 0.649 + 0.28 * n, i)
-        else
-          for (const k of [-1, 1])
-            bud(k > 0 ? '#ffc8e5' : '#ef8ca3', x + k * 0.195, -0.016, z, 0.25, 0.262, 0.281)
-      } else if (map === 4) {
-        if (n > 0.379) palmGarden(x, z, n)
-        else {
-          tube('#d38839', x, 0.214, z, 0.311, 0.54, 0.217, 5)
-          tube(yellow, x, 0.593, z, 0.252, 0.223, 0.01, 5)
-        }
-      } else if (map === 5) streetlight(x, z, 0.655 + 0.312 * n)
-      else if (map === 6) {
-        if (n > 0.314) fruitTree(x, z, 0.78 + n * 0.38)
-        else bush(x, z, 0.33)
-      } else crystal(x, z, 0.528 + n * 0.418)
+      const n = 0.5 + 0.5 * Math.cos(11.2 * x + 3.76 * z)
+      const u = x + (n - 0.5) * 0.29, v = z + (i % 2 ? 0.098 : -0.145)
+      if (night) crystal(u, v, 0.23)
+      else if (map === 2) bud(white, u, 0, v, 0.233, 0.137, 0.214)
+      else if (map === 3) bud('#ff839a', u, 0, v, 0.171, 0.125, 0.164)
+      else if (map === 4) bud('#dc9750', u, 0, v, 0.236, 0.129, 0.178)
+      else bush(u, v, 0.178 + n * 0.052)
     }
+  // 河岸留出开阔的视线，小船、荷叶和浮冰放在水道最宽处。
+  if (map === 0) {
+    palmGarden(x0 - 1.32, z0 - 0.48, 0.83)
+    palm(9.75 - rx, 5.25 - rz, 0.87)
+    palm(2 - rx, -1 - rz, 0.69, -1)
+    parasol(8.97 - rx, 7.15 - rz, 1)
+    place(6.53 - rx, -0.477, 5.4 - rz, 1, -0.64, () => {
+      ball('#cf5649', 0, -0.023, 0, 0.382, 0.174, 0.179)
+      ball(white, 0, 0.046, 0, 0.4, 0.114, 0.18)
+      ball('#b66f35', 0, 0.114, 0, 0.333, 0.07, 0.128)
+      for (const k of [-1, 1]) {
+        box('#ffdd8c', k * 0.149, 0.185, 0, 0.064, 0.027, 0.22)
+        rod(wood, 0.045, 0.193, k * 0.046, -0.114, -0.045, k * 0.368, 0.02)
+        bud('#ffaf37', -0.124, -0.04, k * 0.37, 0.057, 0.024, 0.094)
+      }
+    })
+  } else if (map === 1 || map === 6) {
+    const x = (map === 1 ? 8.57 : 1.88) - rx, z = (map === 1 ? 4.47 : 1.48) - rz
+    for (let i = 0; i < 6; i++) {
+      const a = x + 0.46 * Math.cos(i * 2.38), b = z + 0.33 * Math.sin(i * 2.38)
+      tube(i % 2 ? '#60bd56' : '#78cd5c', a, -0.553, b, i % 2 ? 0.112 : 0.166, 0.042, undefined, 10)
+      if (i % 3 === 0) {
+        for (let j = 0; j < 5; j++)
+          bud('#ffecfe', a + 0.052 * Math.sin(j * 1.257), -0.48, b + 0.052 * Math.cos(j * 1.257), 0.057)
+        bud('#ff7d95', a, -0.442, b, 0.058)
+      }
+    }
+    if (map === 1) {
+      sakura(6.5 - rx, 1.75 - rz, 0.94)
+      sakura(4 - rx, 1.5 - rz, 0.74)
+      sakura(11 - rx, 1.25 - rz, 0.82)
+    } else {
+      fruitTree(10 - rx, 1.75 - rz, 1.07)
+      fruitTree(7 - rx, -0.75 - rz, 0.87)
+    }
+  } else if (map === 2) {
+    pine(10 - rx, 2.25 - rz, 1.24)
+    pine(4.5 - rx, 1.5 - rz, 1.07)
+    snowman(9.25 - rx, 1 - rz)
+    for (let i = 0; i < 3; i++)
+      tube('#d6ffff', 3.66 - rx + 0.446 * i, -0.576, 5.47 - rz + 0.27 * Math.sin(i * 2.17), 0.244, 0.094, 0.207, 6, i)
+  } else if (map === 3) {
+    lollipop(7 - rx, -0.75 - rz, 0.79, 0)
+    lollipop(3.5 - rx, 2 - rz, 0.71, 1)
+    for (const k of [-1, 1])
+      bud(k > 0 ? '#ffc8e5' : '#ef8ca3', 3.25 - rx + k * 0.195, -0.016, 5 - rz, 0.25, 0.262, 0.281)
+  } else if (map === 4) {
+    palmGarden(6 - rx, -1 - rz, 1)
+    palmGarden(10 - rx, 2.5 - rz, 0.79)
+    palmGarden(1 - rx, 3.75 - rz, 0.88)
+  } else if (map === 5) {
+    streetlight(11 - rx, -0.75 - rz, 0.78)
+    streetlight(-0.5 - rx, -1 - rz, 0.78)
+  } else if (map === 7) {
+    crystal(3.25 - rx, 4.5 - rz, 0.55)
+    crystal(3.25 - rx, 1.75 - rz, 0.73)
+    crystal(9 - rx, 7.5 - rz, 0.78)
+  }
   // 岸边的草簇、贝壳和碎石沿等高线分布。
   for (let i = 0; i < 1100; i++) {
     const x = Math.sin(i * 61.148) * (rx + 2.32),
@@ -547,7 +626,7 @@ export function island(s: Tools, map: number, fast = false) {
     }
   }
   // 视野外仍有可随镜头旋转看到的小岛、码头和礁石。
-  for (let i = 0; i < 75; i++) {
+  for (let i = 0; i < 48; i++) {
     const a = i * 2.4,
       r = 1.113 + (i % 6) * 0.107
     const x = Math.cos(a) * (rx + 1.286) * r,
@@ -555,7 +634,7 @@ export function island(s: Tools, map: number, fast = false) {
     if (shore(x, z) > -0.344) continue
     if (night) bud(i % 3 ? '#ffffff' : '#ffce77', x, -0.512, z, 0.019 + (i % 5) * 0.008)
     else if (map === 4) tube('#e39952', x, -0.57, z, 0.153 + (i % 4) * 0.172, 0.564, 0, 5)
-    else if (i % 3 === 0) rock(x, z, 0.197 + (i % 3) * 0.11 + (i % 7) * 0.039)
+    else if (i % 3 === 0) rock(x, z, 0.118 + (i % 7) * 0.034)
   }
   const spots = [
     [-9.37, 3.76],
@@ -643,7 +722,7 @@ export function island(s: Tools, map: number, fast = false) {
   }
   if (map === 0) {
     // 带系缆桩和救生圈的小码头。
-    place(-4.991, -0.164, 4.014, 1, -0.072, () => {
+    place(-rx, -0.164, rz - 0.23, 1, -0.072, () => {
       for (let j = 0; j < 14; j++)
         box(j % 3 ? '#d7904d' : '#e4a562', 0, 0, j * 0.156, 1.049, 0.115, 0.147, 0.036)
       for (const k of [-1, 1])

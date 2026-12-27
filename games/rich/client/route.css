@@ -21,43 +21,59 @@
 .streetPlan {
   display: grid;
   position: relative;
-  background: linear-gradient(135deg, #0f4e82a1, #06396b88), var(--water);
+  background: linear-gradient(135deg, #0f4e8230, #06396b66), var(--water);
   border-radius: 17px;
   box-shadow: inset 0 2px 5px #10437380;
-  width: 100%;
+  width: min(100%, max(310px, (100dvh - 395px) * var(--ratio)));
+  margin-inline: auto;
   padding: 0;
   container-type: inline-size;
 }
-.streetPlan svg {
+.atlasLandmark {
+  position: absolute;
+  translate: -50% -50%;
+  aspect-ratio: 4 / 3;
+  pointer-events: none;
+  background: url(/rich/art/maps.webp) no-repeat;
+  background-size: 200% 400%;
+  mask-image: radial-gradient(ellipse 50% 50%, #000 28%, transparent);
+}
+.streetPlan > svg {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   pointer-events: none;
+  border-radius: inherit;
 }
 .streetPlan button {
   position: relative;
   margin: 0;
   padding: 0;
   overflow: visible;
-  font-size: clamp(10px, 2.74cqi, 17px);
+  font-size: clamp(12px, 3.1cqi, 17px);
 }
 .streetPlan b {
   color: white;
   display: grid;
   place-items: center;
   position: absolute;
-  inset: 13%;
-  border-radius: 28%;
+  inset: 15%;
+  border-radius: 50%;
   text-shadow: 0 1px 2px #04417da3;
   line-height: 1;
   font-weight: 900;
-  box-shadow: 0 1px 1px #12448b58;
+  box-shadow:
+    inset 0 -2px 0 #14478335,
+    0 1px 2px #12448b58;
 }
-.streetPlan [aria-pressed='true'] b {
-  outline: solid 3px #ffe452;
-  box-shadow: 0 0 13px 3px #ffca44;
-  z-index: 1;
+.streetPlan .land {
+  border-radius: 25%;
+}
+.streetPlan .land svg {
+  width: 67%;
+  height: 67%;
+  filter: drop-shadow(0 1px 1px #07497672);
 }
 .pips {
   display: flex;
@@ -89,8 +105,8 @@
   box-shadow: 0 0 0 1px white;
 }
 .pips i {
-  width: 0.62em;
-  height: 0.62em;
+  width: 0.46em;
+  height: 0.46em;
 }
 .tileHint {
   background: #e4f4ff;
@@ -188,6 +204,10 @@
   }
   .atlas .pad {
     gap: 8px;
+    padding-bottom: 9px;
+  }
+  .atlasBody {
+    gap: 7px;
   }
   .atlas .rule {
     font-size: 13px;
@@ -223,7 +243,7 @@
     font-size: 12px;
   }
   .streetPlan {
-    width: min(100%, 74dvh);
+    width: min(100%, (100dvh - 156px) * var(--ratio));
     height: auto;
     margin: auto;
   }
@@ -243,6 +263,7 @@
   filter: none;
 }
 .streetPlan button[aria-pressed='true'] b {
+  z-index: 1;
   outline: solid 3px #fff673;
   filter: brightness(1.16);
   box-shadow:

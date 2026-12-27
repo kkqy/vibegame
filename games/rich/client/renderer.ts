@@ -269,7 +269,8 @@ function software(canvas: HTMLCanvasElement) {
     const { width, height, rgba, z } = base
     const sea = mat.uniforms.tint.value as T.Color
     const night = mat.uniforms.night.value,
-      desert = mat.uniforms.desert.value
+      desert = mat.uniforms.desert.value,
+      oasis = mat.uniforms.oasisCenter.value as T.Vector2
     const e = screen.elements
     const det = e[0] * e[9] - e[8] * e[1]
     const dx = e[9] / det,
@@ -295,7 +296,7 @@ function software(canvas: HTMLCanvasElement) {
           b = sea.b * light + foam + night * 0.064 * shore
           if (desert) {
             const sand = 1 + 0.106 * sin(v * 3 - x * 0.7 + sin(x * 0.8) * 1.53)
-            if ((x + 3) ** 2 + (v + 0.33) ** 2 < 8) {
+            if ((x - oasis.x) ** 2 + (v + oasis.y) ** 2 < 8) {
               r = 0.019
               g = 0.71 * light
               b = 0.78 * light
