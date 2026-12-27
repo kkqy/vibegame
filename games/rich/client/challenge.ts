@@ -40,7 +40,7 @@ const goals: Goal[][] = [
   ],
   [
     ['结算时持有 3 个街区的股票', 3, (g) => g.players[0].shares.filter((n) => n > 0).length],
-    ['结算时拥有 3 级以上房产', 3, (g) => Math.max(...g.lots.map((l) => (l.owner === 0 ? l.level : 0)))],
+    ['结算时有 3 级以上房产', 3, (g) => Math.max(...g.lots.map((l) => (l.owner === 0 ? l.level : 0)))],
   ],
   [
     ['一局使用 5 张卡片', 5, (g) => g.players[0].report.played],

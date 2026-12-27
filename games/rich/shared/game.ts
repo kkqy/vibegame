@@ -127,10 +127,13 @@ export function createGame(map: number, limit: number, seats: Seat[], difficulty
     events: [{ actor: 0, text: '出发啦！点地块查看价格与租金', kind: 'start', seq: 0 }],
   }
 }
+export function landPrice(map: number, i: number, hero: number) {
+  return Math.round(boards[map][i].price * (hero === 1 ? 0.9 : 1) * (map === 1 ? 0.8 : 1))
+}
 export function cost(g: Game, i: number, p = g.players[g.turn]) {
   const t = boards[g.map][i],
     level = g.lots[i].level
-  if (level === 0) return Math.round(t.price * (p.hero === 1 ? 0.9 : 1) * (g.map === 1 ? 0.8 : 1))
+  if (level === 0) return landPrice(g.map, i, p.hero)
   return Math.round(t.price * 0.6 * (p.hero === 3 ? 0.6 : 1) * (g.map === 6 ? 0.75 : 1))
 }
 function value(t: Tile, level: number) {
@@ -153,6 +156,9 @@ export function holdings(g: Game, s: number) {
 export function development(g: Game, zone: number) {
   return g.lots.reduce((total, l, i) => total + (boards[g.map][i].zone === zone ? l.level : 0), 0)
 }
+export function dividends(g: Game, p: Player) {
+  return p.shares.reduce((sum, n, z) => sum + n * (5 + development(g, z)), 0)
+}
 // 每个街区独立计价。房产的总等级决定价格中枢，交易本身不改变市价。
 function baseline(g: Game, z: number) {
   return g.market[z][0] + development(g, z) * 9
@@ -166,7 +172,7 @@ function closingBell(g: Game) {
   if (g.round % 4 !== 0) return
   const paid: string[] = []
   for (const p of g.players) {
-    const sum = p.shares.reduce((amount, n, z) => amount + n * (5 + development(g, z)), 0)
+    const sum = dividends(g, p)
     if (!sum) continue
     p.cash += sum
     p.report.dividends += sum
@@ -257,13 +263,10 @@ export function pay(g: Game, sum: number, to?: Player) {
     to.cash += paid
     p.report.paid += paid
     to.report.collected += paid
-  }
-  note(
-    g,
-    p.name + (to ? ' 向 ' + to.name + ' 支付租金 ' : ' 支出 ') + paid,
-    'pay',
-    to ? g.players.indexOf(to) : undefined,
-  )
+    const place = boards[g.map][p.pos].name
+    const due = paid < sum ? '（应付 ' + sum + '）' : ''
+    note(g, `${place} · ${p.name} 向 ${to.name} 支付租金 ${paid}${due}`, 'pay', g.players.indexOf(to))
+  } else note(g, p.name + ' 支出 ' + paid, 'pay')
   if (paid < sum) {
     p.out = true
     note(g, p.name + ' 破产了', 'out')
@@ -293,7 +296,13 @@ function segment(
 }
 
 // 遥控骰子、陷阱和电脑共用同一张路网。放置道具时可越过已有的障碍。
-export function paths(g: Game, steps: number, reverse = false, ignoreTraps = false) {
+export function paths(
+  g: Game,
+  steps: number,
+  reverse = false,
+  ignoreTraps = false,
+  from = g.players[g.turn].pos,
+) {
   const tiles = boards[g.map],
     routes: number[][] = []
   function explore(from: number, walked: number[]) {
@@ -305,7 +314,7 @@ export function paths(g: Game, steps: number, reverse = false, ignoreTraps = fal
       else explore(end, path)
     }
   }
-  explore(g.players[g.turn].pos, [])
+  explore(from, [])
   return routes
 }
 export function directions(g: Game) {
@@ -319,7 +328,7 @@ export function directions(g: Game) {
   }))
 }
 export function trapSites(g: Game) {
-  const choices = new Map<number, { steps: number; via: string }>()
+  const choices = new Map<number, { steps: number; via: string; path: number[] }>()
   for (const path of paths(g, 6, false, true)) {
     let via = ''
     let prev = g.players[g.turn].pos
@@ -327,7 +336,7 @@ export function trapSites(g: Game) {
       const tile = boards[g.map][prev]
       if (tile.next.length > 1) via = tile.exits[tile.next.indexOf(index)]
       if (!g.traps[index] && (!choices.has(index) || choices.get(index)!.steps > i + 1)) {
-        choices.set(index, { steps: i + 1, via })
+        choices.set(index, { steps: i + 1, via, path: path.slice(0, i + 1) })
       }
       prev = index
     })
@@ -344,15 +353,16 @@ function move(g: Game, dice: number[], reverse = false) {
   g.phase = 'move'
   note(g, p.name + ' 掷出 ' + dice.join(' + ') + ' 点', 'roll')
 }
-export function lapReward(g: Game) {
-  return 600 + (g.players[g.turn].hero === 0 ? 300 : 0) + (g.map === 0 ? 200 : 0)
+export function lapReward(map: number, hero: number) {
+  return 600 + (hero === 0 ? 300 : 0) + (map === 0 ? 200 : 0)
 }
+export const stormCost = 350
 function settle(g: Game) {
   const p = g.players[g.turn],
     tiles = boards[g.map]
   if (!g.reverse && g.path.includes(0)) {
     p.report.laps++
-    const reward = lapReward(g)
+    const reward = lapReward(g.map, p.hero)
     p.cash += reward
     if (g.map === 2) p.shields++
     note(g, '经过起点，领取 ' + reward + ' 金币' + (g.map === 2 ? '和护盾' : ''), 'coin')
@@ -398,7 +408,7 @@ function settle(g: Game) {
       } else if (p.shields) {
         p.shields--
         p.report.shielded++
-        note(g, p.name + ' 触发护盾，免付租金', 'shield')
+        note(g, `${t.name} · ${p.name} 用护盾免付租金 ${rent(g, p.pos)}`, 'shield')
       } else pay(g, rent(g, p.pos), g.players[lot.owner])
       break
     case 'shop':
@@ -437,7 +447,7 @@ function settle(g: Game) {
           break
         case 1:
           note(g, '突遇暴雨，维修屋顶')
-          pay(g, 350)
+          pay(g, stormCost)
           break
         case 2:
           p.cash += 600
@@ -453,10 +463,11 @@ function settle(g: Game) {
           break
         }
         case 5: {
-          const lots = g.lots.filter((l) => l.owner === g.turn && l.level < 4)
+          const lots = targets(g, 'build')
           if (lots.length) {
-            pick(lots, g).level++
-            note(g, '工匠造访，一处房产免费升级', 'home')
+            const i = pick(lots, g)
+            g.lots[i].level++
+            note(g, `工匠造访，${tiles[i].name}免费升至 ${g.lots[i].level} 级`, 'home')
           } else draw(g)
         }
       }
@@ -480,6 +491,10 @@ export function targets(g: Game, key: Card) {
     default:
       return []
   }
+}
+// 金币磁铁只收对手现有的现金，预览和实际扣款用同一份明细。
+export function magnetPayments(g: Game) {
+  return g.players.map((p, i) => i === g.turn || p.out ? 0 : Math.min(150, p.cash))
 }
 const die = (g: Game) => 1 + Math.floor(random(g) * 6)
 function playCard(g: Game, index: number, target: number) {
@@ -523,15 +538,24 @@ function playCard(g: Game, index: number, target: number) {
     case 'swap': {
       const q = g.players[target]
       ;[p.pos, q.pos] = [q.pos, p.pos]
+      g.events[0].text += p.pos === q.pos
+        ? '，与' + q.name + '同格，位置不变'
+        : '，移至' + boards[g.map][p.pos].name + '，' + q.name + '移至' + boards[g.map][q.pos].name
       break
     }
-    case 'magnet':
-      for (const q of g.players)
-        if (q !== p && !q.out) {
-          const amount = Math.min(150, q.cash)
-          q.cash -= amount
-          p.cash += amount
-        }
+    case 'magnet': {
+      const before = p.cash
+      const details = []
+      for (const [i, amount] of magnetPayments(g).entries()) {
+        if (!amount) continue
+        const q = g.players[i]
+        q.cash -= amount
+        p.cash += amount
+        details.push(q.name + ' ' + amount)
+      }
+      g.events[0].text += '，收到 ' + (p.cash - before) + ' 金币'
+      if (details.length) g.events[0].text += '（' + details.join('、') + '）'
+    }
   }
   return true
 }
@@ -629,9 +653,10 @@ export function act(g: Game, a: Action): boolean {
     case 'shop':
       if (a.type === 'shop') {
         if (!Number.isInteger(i) || !g.sale[i] || p.cash < cards[g.sale[i]].price) return false
-        p.cash -= cards[g.sale[i]].price
+        const card = cards[g.sale[i]]
+        p.cash -= card.price
         p.hand.push(g.sale[i])
-        note(g, p.name + ' 买了' + cards[g.sale[i]].name, 'card')
+        note(g, `${p.name} 买了${card.name}，支付 ${card.price}，剩余 ${p.cash} 金币`, 'card')
       } else if (a.type !== 'pass') return false
       else note(g, p.name + ' 离开道具店')
       g.phase = 'next'
@@ -647,18 +672,63 @@ export function act(g: Game, a: Action): boolean {
   return true
 }
 
+// 出牌前逐点比较可避开的支出。只算已知收支，不预判掷骰、抽卡和随机事件。
+function rollRisk(g: Game, from: number, reverse: boolean, funds: number) {
+  const p = g.players[g.turn],
+    board = boards[g.map]
+  let busts = 0,
+    total = 0,
+    touchesStart = from === 0,
+    guaranteedLap = true,
+    forcedMine = true
+  for (let n = 1; n <= 6; n++) {
+    let best = Infinity
+    for (const path of paths(g, n, reverse, false, from)) {
+      const end = path.at(-1)!
+      const i = board[end].kind === 'portal' ? 1 : end
+      const start = path.includes(0)
+      touchesStart ||= start
+      const lap = !reverse && start
+      const mine = g.traps[end] === 'mine'
+      guaranteedLap &&= lap
+      forcedMine &&= mine
+      let cost = (mine ? 400 : 0) - (lap ? lapReward(g.map, p.hero) : 0)
+      if (board[i].kind === 'tax') cost += 250
+      const owner = g.lots[i].owner
+      if (owner >= 0 && owner !== g.turn && !p.shields && !(lap && g.map === 2)) cost += rent(g, i)
+      best = Math.min(best, cost)
+    }
+    if (best > funds) busts++
+    total += best
+  }
+  return { busts, total, touchesStart, guaranteedLap, forcedMine }
+}
+
 // 三档电脑共用掷骰和结算规则，决策只读取自己的手牌和棋盘上的公开信息。
 export function autoAction(g: Game, difficulty = g.difficulty): Action {
   const p = g.players[g.turn]
   const relaxed = difficulty === 0,
     expert = difficulty === 2
   const left = g.limit - g.round
-  function score(path: number[]) {
+  function score(path: number[], placingStop = false) {
     const end = path.at(-1)!
-    const i = expert && boards[g.map][end].kind === 'portal' ? 1 : end
+    const i = (!relaxed || placingStop) && boards[g.map][end].kind === 'portal' ? 1 : end
     const t = boards[g.map][i],
       l = g.lots[i]
-    const value = (!g.reverse && path.includes(0) ? 780 : 0) - (g.traps[end] === 'mine' ? 400 : 0)
+    const lap = !g.reverse && path.includes(0)
+    const value = (lap ? 780 : 0) - (g.traps[end] === 'mine' ? 400 : 0)
+    // 末轮落地才拿到的卡用不上。保留安全落点的分数，但低于岔路的 150 金币。
+    if (!relaxed && !placingStop && !left && (t.kind === 'gift' || t.kind === 'visit')) {
+      // 遥控骰先腾一格，过起点再抽卡。装不下的奖励能折现，仍按原价评估。
+      let free = 6 - p.hand.length + Number(g.phase === 'roll')
+      if (lap) free -= 1 + Number(p.hero === 4) + Number(g.map === 3)
+      if (
+        free > 0 &&
+        (t.kind === 'gift' || encounters[g.map].gifts.every(
+          (gift) => !gift.coins && !gift.shares && (gift.cards?.length ?? 0) <= free,
+        ))
+      ) return value + 100
+    }
     if (t.kind === 'gold') return value + (p.cash < 1200 ? 1100 : 500) * (g.map === 4 ? 2 : 1)
     if (t.kind === 'visit') return value + 400
     if (t.kind === 'gift') return value + 210
@@ -667,9 +737,11 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
     if (t.kind !== 'land') return value
     if (l.owner !== g.turn && l.owner !== -1) return value - (p.shields ? 120 : rent(g, i))
     if (cost(g, i) > p.cash - (left ? 250 : 0) || l.level === 4) return value
-    if (expert) {
-      // 临近收盘时看资产净增值，前期更重视未来多个回合里能收的租金。
+    if (expert || (!relaxed && !left && !placingStop)) {
+      // 标准档末轮选路只在安全格的基础上加资产净增值，买房换回的本金不算收益。
       const upside = t.price * (l.level ? 0.6 : 1) - cost(g, i)
+      if (!expert) return value + 100 + upside
+      // 高手档还考虑往后多个回合里能收的租金。
       const gain = rent(g, i, l.level + 1) - rent(g, i, l.level)
       return value + upside + gain * Math.min(1.6, left * 0.047 * (g.players.length - 1))
     }
@@ -695,11 +767,19 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
     return { type: 'visit', index: values[0] >= values[1] ? 0 : 1 }
   }
   if (g.phase === 'shop') {
-    if (expert && !left) return { type: 'pass' }
+    if (!left) return { type: 'pass' }
     const index = g.sale.findIndex(
       (k) => p.cash > cards[k].price + 600 && (!expert || !['stop', 'mine', 'back', 'swap'].includes(k)),
     )
-    return index < 0 ? { type: 'pass' } : { type: 'shop', index }
+    if (index < 0) return { type: 'pass' }
+    if (!relaxed) {
+      // 每回合最多用一张卡、交一次租。现有存量已够用到结束，就把钱留下。
+      const key = g.sale[index]
+      const held = p.hand.filter((k) => k === key).length + (key === 'shield' ? p.shields : 0)
+      // 临近收盘，地雷还得等对手走到目标格，保留已有的雷即可。
+      if (held >= left || (key === 'mine' && left <= 3)) return { type: 'pass' }
+    }
+    return { type: 'shop', index }
   }
   if (p.bot && !g.traded && !relaxed) {
     const prices = g.market.map((h) => h.at(-1)!)
@@ -723,19 +803,71 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
       return { type: 'trade', index, target: count }
   }
   if (!g.used && (!relaxed || random(g) > 0.42)) {
+    const board = boards[g.map],
+      next = board[p.pos].next,
+      first = next[0],
+      blocked = !relaxed && next.length === 1 && !!g.traps[first]
+    // 被拦在对手的房子前，必付租金高于本岛加盖一层的最高增值时先用盾。地雷先扣钱，盾挡不住。
+    if (blocked && !p.shields && (g.traps[first] !== 'mine' || p.cash >= 400)) {
+      const index = p.hand.indexOf('shield'),
+        owner = g.lots[first].owner
+      if (index >= 0 && owner >= 0 && owner !== g.turn) {
+        const maxUpgrade = Math.max(...board.map((t) => value(t, 2) - value(t, 1)))
+        if (rent(g, first) > maxUpgrade) return { type: 'card', index }
+      }
+    }
     const order: Card[] = expert
       ? ['build', 'magnet', 'break', 'steer', 'shield', 'boost', 'stop', 'back', 'swap', 'mine']
       : ['build', 'magnet', 'break', 'steer', 'shield', 'mine', 'boost', 'stop', 'back', 'swap']
     for (const key of order) {
       const index = p.hand.indexOf(key)
       if (index < 0 || (key === 'shield' && p.shields > 0)) continue
-      const opts = targets(g, key)
+      // 唯一出口第一步就会被拦停，改变点数也走不远。保留卡片，仍可考虑换位或倒退。
+      if (blocked && (key === 'steer' || key === 'boost')) continue
+      if (key === 'mine') {
+        // 自己先掷骰，只考虑离自己较远、对手三步内不必选路就会经过的格子。
+        if (p.cash < 400) continue
+        const minSteps = expert ? 6 : relaxed ? 4 : 5
+        const rivalPaths = g.players.flatMap((q, i) =>
+          q.out || i === g.turn || (!left && i < g.turn) ? [] : segment(g, q.pos, 3, false),
+        )
+        const sites = [...trapSites(g)]
+          .filter(([i, site]) => site.steps >= minSteps && rivalPaths.includes(i))
+          .map(([i]) => i)
+        if (!sites.length) continue
+        return { type: 'card', index, target: pick(sites, g) }
+      }
+      let opts = targets(g, key)
+      if (key === 'swap') opts = opts.filter((i) => g.players[i].pos !== p.pos)
+      if (!relaxed && (key === 'back' || key === 'swap')) {
+        const funds =
+          p.cash +
+          holdings(g, g.turn) +
+          g.lots.reduce((sum, l, i) => sum + (l.owner === g.turn ? resale(g, i) : 0), 0)
+        const normal = rollRisk(g, p.pos, false, funds)
+        const useful = (from: number) => {
+          const alt = rollRisk(g, from, key === 'back', funds)
+          if (alt.busts !== normal.busts) return alt.busts < normal.busts
+          // 还有下一轮时，无需避雷、不能省钱，也退不到起点，就继续顺行。
+          if (key === 'back' && left > 0 && !alt.touchesStart && alt.total === normal.total && !normal.forcedMine)
+            return false
+          return (
+            (!normal.guaranteedLap || alt.guaranteedLap) &&
+            (normal.forcedMine || !alt.forcedMine) &&
+            alt.total <= normal.total
+          )
+        }
+        if (key === 'back' && !useful(p.pos)) continue
+        if (key === 'swap') opts = opts.filter((i) => useful(g.players[i].pos))
+      }
+      // 放完路障自己先掷骰，避开会交租、耗盾或付维修费的落点。高手还会挑收益最高的格子。
+      if (key === 'stop' && !expert) opts = opts.filter((i) => score([i], true) >= 0)
       if (cards[key].target && !opts.length) continue
       if (key === 'steer') {
         // 首轮有时留牌，估值接近时分散投资，避免每局都按座次抢同一排房子。
         if (!expert && g.round === 1 && random(g) < 0.4) continue
         const scores = opts.map(
-          (step) => Math.max(...paths(g, step).map(score)) + random(g) * (expert ? 35 : 180),
+          (step) => Math.max(...paths(g, step).map((path) => score(path))) + random(g) * (expert ? 35 : 180),
         )
         if (expert && left > 2 && p.hand.length < 5 && Math.max(...scores) < 245) continue
         return { type: 'card', index, target: opts[scores.indexOf(Math.max(...scores))] }
@@ -748,16 +880,9 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
         return { type: 'card', index, target: opts[gains.indexOf(Math.max(...gains))] }
       }
       if (expert && key === 'stop') {
-        const values = opts.map((i) => score([i]))
+        const values = opts.map((i) => score([i], true))
         if (Math.max(...values) < 380) continue
         return { type: 'card', index, target: opts[values.indexOf(Math.max(...values))] }
-      }
-      if (expert && key === 'mine') {
-        // 只在自己要掷出较大的点数才会踩到的地方设伏。
-        const sites = trapSites(g)
-        const far = opts.filter((i) => sites.get(i)!.steps >= 5)
-        if (!far.length) continue
-        return { type: 'card', index, target: pick(far, g) }
       }
       return { type: 'card', index, target: pick(opts, g) }
     }

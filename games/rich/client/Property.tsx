@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as T from 'three'
 import { LocateFixed } from 'lucide-react'
-import { boards, colors, districts, maps } from '../shared/world.ts'
+import { boards, cards, colors, districts, maps } from '../shared/world.ts'
 import { bonus, cost, priceText, rent, resale, type Game } from '../shared/game.ts'
-import { propertyChange } from './forecast.ts'
+import { pastLastRoll, propertyChange } from './forecast.ts'
 import { rendererFor } from './renderer.ts'
 import { studio } from './models.ts'
 import { building, stages } from './buildings.ts'
+
+// 每层按八座岛的屋顶和旗尖预留空间。转到斜角时，底座最靠前的一角也要留在画面内。
+const framing = [
+  { center: 0.2, zoom: 1.2 },
+  { center: 0.32, zoom: 1.2 },
+  { center: 0.46, zoom: 1.06 },
+  { center: 0.53, zoom: 0.99 },
+  { center: 0.65, zoom: 0.89 },
+]
 
 // 与棋盘使用同一组模型。预览切换只改变可见的楼层，不改动对局。
 function Display({ map, index, owner, level }: { map: number; index: number; owner: number; level: number }) {
@@ -19,8 +28,9 @@ function Display({ map, index, owner, level }: { map: number; index: number; own
     const renderer = rendererFor(canvas)
     renderer.setSize(384, 384, false)
     const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 24)
-    camera.position.set(0, 2.82, 4.43)
-    camera.lookAt(0, 0.585, 0)
+    const height = 2.24
+    camera.position.set(0, height, 4.43)
+    camera.lookAt(0, 0, 0)
     const world = new T.Scene()
     const sun = new T.DirectionalLight('#fff5e1', 2.72)
     sun.position.set(-2.1, 4, 3)
@@ -45,14 +55,19 @@ function Display({ map, index, owner, level }: { map: number; index: number; own
       base.add(obj)
       return obj
     })
-    let last = 0
+    let last = 0,
+      drawnLevel = -1
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     renderer.setAnimationLoop((now) => {
+      if (still && drawnLevel === selected.current && base.rotation.y === rotation.current) return
       if (document.hidden || now - last < 36) return
       last = now
+      drawnLevel = selected.current
       models.forEach((obj, i) => (obj.visible = i === selected.current))
       base.rotation.y = rotation.current + (still ? 0 : Math.sin(now * 0.0012) * 0.181)
-      camera.zoom = selected.current >= 3 ? 0.921 : 1.107
+      const { center, zoom } = framing[selected.current]
+      camera.position.y = height + center
+      camera.zoom = zoom
       camera.updateProjectionMatrix()
       renderer.render(world, camera)
     })
@@ -84,6 +99,7 @@ export function Property({
   sell,
   canSell,
   locate,
+  routeButton,
 }: {
   g: Game
   index: number
@@ -91,6 +107,7 @@ export function Property({
   sell?: () => void
   canSell: boolean
   locate?: () => void
+  routeButton?: ReactNode
 }) {
   const [preview, view] = useState<number>()
   const lot = g.lots[index],
@@ -108,6 +125,7 @@ export function Property({
             <i style={{ background: districts[t.zone] }} />
             {maps[g.map].streets[t.zone]}街区
           </span>
+          {g.traps[index] && <small className="risk"> 已放置{cards[g.traps[index]].name}</small>}
           <h3>
             <span>{stages[l]}</span>
             {l !== lot.level && <small>预览</small>}
@@ -133,11 +151,11 @@ export function Property({
         </div>
       </div>
       <div className="row previewLine">
-        <b>各级租金</b>
+        <b>各级租金{bonusRate > 0 && <small>（含街区加成 {bonusRate}%）</small>}</b>
         {l !== lot.level ? (
           <button onClick={() => view(undefined)}>查看现状</button>
         ) : (
-          <small>点等级预览外观</small>
+          <small>点等级预览</small>
         )}
       </div>
       <div className="rents">
@@ -147,16 +165,17 @@ export function Property({
           </button>
         ))}
       </div>
-      {bonusRate > 0 && <p>租金已包含同街区加成 +{bonusRate}%</p>}
       {sale && canSell && (
         <p className="saleImpact">
-          售后现金 {priceText(sale.cash)} · 总资产减少 {priceText(-sale.gain)}
+          <b>售后现金 {priceText(sale.cash)} · 总资产 −{priceText(-sale.gain)}</b>
+          <span>六折卖出，不再收取本处 {priceText(rent(g, index))} 租金</span>
           {sale.neighbors > 0 && (
-            <span>同街区另 {sale.neighbors} 处租金合计减少 {priceText(-sale.extraRent)}</span>
+            <span>同街区另 {sale.neighbors} 处租金合计 −{priceText(-sale.extraRent)}</span>
           )}
         </p>
       )}
-      {(locate || sale) && (
+      {sale && !canSell && <p>{pastLastRoll(g, seat) ? '最后一回合已掷骰，不能再卖房。' : '轮到你时，掷骰前可以卖房。'}</p>}
+      {(locate || sale || routeButton) && (
         <div className="row propertyActions">
           {locate && (
             <button className="soft" onClick={locate}>
@@ -164,11 +183,11 @@ export function Property({
               定位房屋
             </button>
           )}
-          {sale && (
+          {sale ? (
             <button className="btn blue" disabled={!canSell} onClick={sell}>
-              出售获得 {resale(g, index)} 金币
+              出售 {lot.level} 级房 · +{priceText(resale(g, index))}
             </button>
-          )}
+          ) : routeButton}
         </div>
       )}
     </section>

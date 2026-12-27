@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { socketURL, returnToLobby, canReconnect } from '#platform/session'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { socketURL, returnToLobby, canReconnect, player } from '#platform/session'
 import {
   Copy,
   Crown,
@@ -23,54 +23,44 @@ import {
   Settings,
   Smile,
 } from 'lucide-react'
-import { maps, rounds, type User, type Result } from '../shared/world.ts'
+import { boards, maps, rounds, type Result } from '../shared/world.ts'
 import { priceText } from '../shared/game.ts'
-import type { Room, RoomInfo, Packet, Request } from '../shared/net.ts'
+import type { Room, RoomInfo, PausedTurn, Packet, Request } from '../shared/net.ts'
 import { closeMic, hear, openMic, sound, mixMusic } from './audio.ts'
 import { Avatar, Back, Heroes, MapPicker, Modal, Plan, Preview, Tabs } from './ui.tsx'
 
-export function Account({
-  close,
-  user,
-  hero,
-}: {
-  close: () => void
-  user: User
-  hero: number
-}) {
-  const [history, records] = useState<Result[]>()
+export function Account({ close, hero }: { close: () => void; hero: number }) {
+  const [history, setHistory] = useState<{ games: number; wins: number; recent: Result[] }>()
   const [error, fail] = useState(false)
   useEffect(() => {
     fetch('/api/rich/history')
       .then(async (r) => {
-        if (r.ok) records(await r.json())
+        if (r.ok) setHistory(await r.json())
         else fail(true)
       })
       .catch(() => fail(true))
   }, [])
   return (
-    <Modal title="我的通行证" onClose={close}>
+    <Modal title="我的通行证" kind="passport" onClose={close}>
       <div className="pad stack profile">
         <Avatar hero={hero} />
-        <h3>{user.name}</h3>
+        <h3>{player.name}</h3>
         <div className="stat">
-          <b>联机对局 {user.games}</b>
-          <b>获胜 {user.wins}</b>
+          <b>联机对局 {history?.games ?? '—'}</b>
+          <b>获胜 {history?.wins ?? '—'}</b>
         </div>
-        {history?.length ? (
+        {history?.recent.length ? (
           <div className="recent">
             <h4>近期联机战绩</h4>
-            {history.map((record, i) => (
+            {history.recent.map((record, i) => (
               <div key={i} className="row">
                 <Avatar hero={record.hero} />
                 <div>
-                  <b>{maps[record.map].name}</b>
-                  <p>
-                    {new Date(record.ended).toLocaleDateString('zh-CN')} · {record.rounds} 回合
-                  </p>
+                  <b>{maps[record.map].name}</b> <small>{record.rounds} 回合</small>
+                  <p>{new Date(record.ended).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })}</p>
                 </div>
                 <strong className={record.place === 1 ? 'first' : ''}>
-                  第 {record.place} / {record.total} 名<p>{priceText(record.wealth)} 金币</p>
+                  第 {record.place} / {record.total} 名<p>总资产 {priceText(record.wealth)}</p>
                 </strong>
               </div>
             ))}
@@ -93,10 +83,10 @@ export function Account({
   )
 }
 
-export function useOnline(user: User, setUser: (user: User) => void, entered: () => void) {
+export function useOnline(entered: () => void) {
   const socket = useRef<WebSocket | null>(null)
   const serial = useRef(0)
-  const replies = useRef(new Map<number, (error?: string) => void>())
+  const replies = useRef(new Map<number, { timer: number; ok?: () => void }>())
   const [rooms, setRooms] = useState<RoomInfo[]>([])
   const [room, setRoom] = useState<Room | null>(null)
   const [status, setStatus] = useState('正在连接大厅…')
@@ -105,10 +95,34 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
   const [muted, mute] = useState<number[]>([])
   const [blocked, block] = useState<number[]>([])
   const [micBusy, setMicBusy] = useState(false)
-  const [unread, setUnread] = useState(0)
+  // 重连时会一次收到整段聊天记录。按同房最后读到的位置统计，实时消息和补发消息只算一次。
+  const [readThrough, setReadThrough] = useState(0)
+  const unread = room?.messages.filter((m) =>
+    m.id > readThrough && m.from !== player.id && !blocked.includes(m.from),
+  ).length ?? 0
+  const [draft, setDraft] = useState<{ text: string; sentAfter?: number }>({ text: '' })
   const [speaking, setSpeaking] = useState<number[]>([])
   const current = useRef({ muted, blocked, room, entered })
   current.current = { muted, blocked, room, entered }
+  function readChat() {
+    setReadThrough(current.current.room?.messages.at(-1)?.id ?? 0)
+  }
+  // 发出后断线可能错过回执。只用本次发送之后本人新增的消息确认，保留后来编辑的内容。
+  useLayoutEffect(() => {
+    const after = draft.sentAfter
+    if (after === undefined) return
+    if (room?.messages.some((m) => m.id > after && m.from === player.id && m.text === draft.text.trim()))
+      setDraft({ text: '' })
+  }, [room?.messages, draft])
+  function reply(tag: number, error?: string) {
+    const pending = replies.current.get(tag)
+    if (!pending) return
+    clearTimeout(pending.timer)
+    replies.current.delete(tag)
+    setBusy(replies.current.size > 0)
+    if (error) setError(error)
+    else pending.ok?.()
+  }
   useEffect(() => {
     let reconnect = 0
     const active = new Map<number, number>()
@@ -120,14 +134,20 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
     }, 180)
     function connect() {
       const link = new WebSocket(socketURL())
+      let opened = false
       socket.current = link
       link.binaryType = 'arraybuffer'
       link.onopen = () => {
+        opened = true
         setStatus('')
         setError('')
       }
       link.onclose = async event => {
         closeMic()
+        // 断线前的指令可能已生效。取消等待，重连后以最新房间状态为准。
+        for (const pending of replies.current.values()) clearTimeout(pending.timer)
+        replies.current.clear()
+        setBusy(false)
         if (event.code === 4003) return returnToLobby()
         if (event.code === 4001) {
           setRoom(null)
@@ -135,7 +155,12 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
           return
         }
         setStatus('连接中断，正在重连…')
-        if (await canReconnect() && socket.current === link) reconnect = window.setTimeout(connect, 1700)
+        if (await canReconnect() && socket.current === link) {
+          const game = current.current.room?.game
+          // 对局中先争取在电脑代管前归队，连不上时再按间隔重试。
+          if (opened && game && game.phase !== 'over') connect()
+          else reconnect = window.setTimeout(connect, 1700)
+        }
       }
       link.onmessage = event => {
         if (event.data instanceof ArrayBuffer) {
@@ -152,27 +177,25 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
         const packet: Packet = JSON.parse(event.data)
         switch (packet.type) {
           case 'reply':
-            replies.current.get(packet.tag)?.(packet.error)
+            reply(packet.tag, packet.error)
             break
           case 'lobby': setRooms(packet.rooms); break
-          case 'account': setUser(packet.user); break
           case 'room': {
             const r = packet.room
-            if (!r) {
-              closeMic()
-              setUnread(0)
-            } else if (!current.current.room) current.current.entered()
-            if (r?.members.find((p) => p.id === user.id)?.voiceLocked) closeMic()
+            if (r?.id !== current.current.room?.id) {
+              setDraft({ text: '' })
+              setReadThrough(r?.messages.at(-1)?.id ?? 0)
+            }
+            if (!r) closeMic()
+            else if (!current.current.room) current.current.entered()
+            if (r?.members.find((p) => p.id === player.id)?.voiceLocked) closeMic()
             setRoom(r)
             break
           }
           case 'message': {
             const msg = packet.message
             setRoom((r) => r ? { ...r, messages: [...r.messages.slice(-79), msg] } : null)
-            if (msg.from !== user.id && !current.current.blocked.includes(msg.from)) {
-              sound('message')
-              setUnread((n) => n + 1)
-            }
+            if (msg.from !== player.id && !current.current.blocked.includes(msg.from)) sound('message')
             break
           }
         }
@@ -191,7 +214,7 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
       }
       closeMic()
     }
-  }, [user.id])
+  }, [])
   function send(command: Request, ok?: () => void) {
     const link = socket.current
     setError('')
@@ -201,17 +224,11 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
     }
     setBusy(true)
     const tag = ++serial.current
-    const timer = setTimeout(() => replies.current.get(tag)?.('请求超时，请稍后再试'), 8000)
-    replies.current.set(tag, (error) => {
-      clearTimeout(timer)
-      replies.current.delete(tag)
-      setBusy(replies.current.size > 0)
-      if (error) setError(error)
-      else ok?.()
-    })
+    const timer = window.setTimeout(() => reply(tag, '请求超时，请稍后再试'), 8000)
+    replies.current.set(tag, { timer, ok })
     link.send(JSON.stringify({ ...command, tag }))
   }
-  const self = room?.members.find((p) => p.id === user.id)
+  const self = room?.members.find((p) => p.id === player.id)
   async function toggle() {
     if (self?.mic) {
       closeMic()
@@ -264,13 +281,31 @@ export function useOnline(user: User, setUser: (user: User) => void, entered: ()
     blocked,
     block,
     unread,
-    setUnread,
+    readChat,
+    draft,
+    setDraft,
     speaking,
     mic,
     self,
   }
 }
 export type Online = ReturnType<typeof useOnline>
+
+export function pausedStep(map: number, turn: PausedTurn) {
+  const who = turn.id === player.id ? '你' : turn.name
+  const place = boards[map][turn.pos].name
+  switch (turn.phase) {
+    case 'fork': return `${who}在选路 · 还剩 ${turn.remaining} 步`
+    case 'land': return `${who}在考虑${turn.level ? '升级' : '购地'} · ${place}`
+    case 'shop': return `${who}在道具商店`
+    case 'visit': return `${who}在挑选礼物`
+    case 'move': return `${who}正在移动`
+    case 'next': return `${who}的回合结束`
+    default: return `轮到${who}掷骰 · ${place}`
+  }
+}
+
+const invitePrefix = location.origin + '/rich/?room='
 
 export function Lobby({
   online,
@@ -285,13 +320,28 @@ export function Lobby({
 }) {
   const { rooms, status, error, setError, send, busy } = online
   const [query, setQuery] = useState(() => new URLSearchParams(location.search).get('room') ?? ''),
-    [selected, select] = useState<RoomInfo | null>(null)
+    [roomID, select] = useState('')
   useEffect(() => {
     if (query) history.replaceState(null, '', location.pathname)
   }, [])
-  const [password, setPassword] = useState('')
-  const items = rooms.filter((r) => (r.id + r.name + maps[r.map].name).includes(query.trim()))
-  const join = (r: RoomInfo) => send({ op: 'join', id: r.id, hero, password })
+  // 等候输入密码时，房主仍能更换地图、调整人数或公开房间。
+  const password = useRef<HTMLInputElement>(null)
+  const selected = rooms.find((r) => r.id === roomID)
+  const full = selected && selected.players + selected.bots >= 4
+  useEffect(() => {
+    if (roomID) setError('')
+  }, [roomID, selected?.locked, full])
+  function closeJoin() {
+    setError('')
+    select('')
+  }
+  const search = query.trim()
+  // 收到完整房号时只找这一间。原房间关闭后，名字里带同一串数字的房间不能顶替它。
+  const code = /^\d{6}$/.test(search) ? search : ''
+  const items = rooms.filter((r) =>
+    code ? r.id === code : r.id.includes(search) || r.name.includes(search) || maps[r.map].name.includes(search),
+  )
+  const join = (r: RoomInfo, password = '') => send({ op: 'join', id: r.id, hero, password })
   return (
     <main className="lobby">
       <div className="panel lobbyPanel">
@@ -307,8 +357,16 @@ export function Lobby({
             <label className="search">
               <Search />
               <input
+                type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  const text = e.target.value
+                  const value = text.trim()
+                  const digits = value.startsWith(invitePrefix)
+                    ? value.slice(invitePrefix.length)
+                    : value.replace(/^(?:#|房间号)\s*/, '')
+                  setQuery(/^\d{6}$/.test(digits) ? digits : text)
+                }}
                 placeholder="搜索房间号、房名或地图"
               />
             </label>
@@ -317,7 +375,7 @@ export function Lobby({
               创建房间
             </button>
           </div>
-          {error && !selected && <span role="alert">{error}</span>}
+          {error && !roomID && <span role="alert">{error}</span>}
           {status ? (
             <p className="empty">{status}</p>
           ) : items.length ? (
@@ -330,7 +388,7 @@ export function Lobby({
                   onClick={() => {
                     setError('')
                     if (r.playing) send({ op: 'return', id: r.id })
-                    else if (r.locked) select(r)
+                    else if (r.locked) select(r.id)
                     else join(r)
                   }}
                 >
@@ -340,13 +398,18 @@ export function Lobby({
                       {r.locked && <Lock size={16} />} {r.name}
                     </strong>
                     <p>
-                      #{r.id} · {maps[r.map].name} · {r.playing ? `第 ${r.round} / ` : ''}{r.rounds} 回合
+                      #{r.id} · {maps[r.map].name} · {r.playing && r.round + '/'}{r.rounds} 回合
                     </p>
-                    {r.playing && <p>{r.names?.join('、')}</p>}
+                    {r.playing && (
+                      <p className="roomStep">{r.progress ? pausedStep(r.map, r.progress) : '进行中'}</p>
+                    )}
+                    {r.playing && <p>{r.names?.map((name, i, names) => (
+                      <bdi key={i}>{name}{i < names.length - 1 && '、'}</bdi>
+                    ))}</p>}
                   </div>
                   <span>
                     <UsersRound />
-                    {r.players}/{4 - r.bots}
+                    {r.playing ? r.players + ' 人' : r.players + '/' + (4 - r.bots)}
                   </span>
                   <b>{r.playing ? '返回对局' : r.players + r.bots >= 4 ? '已满' : '加入'}</b>
                 </button>
@@ -355,38 +418,38 @@ export function Lobby({
           ) : (
             <div className="empty">
               <DoorOpen />
-              {query ? '没有符合条件的房间' : '还没有房间，创建一间邀请好友吧'}
+              {code
+                ? '找不到 #' + code + '，房间可能已开局或关闭'
+                : search ? '没有符合条件的房间' : '还没有房间，创建一间邀请好友吧'}
             </div>
           )}
         </div>
       </div>
+      {roomID && !selected && (
+        <Modal title="房间已开局或关闭" onClose={closeJoin}>
+          <div className="pad stack">
+            <button className="soft" onClick={closeJoin}>返回联机大厅</button>
+          </div>
+        </Modal>
+      )}
       {selected && (
-        <Modal
-          title={selected.name}
-          onClose={() => {
-            setError('')
-            select(null)
-            setPassword('')
-          }}
-        >
+        <Modal title={selected.name} onClose={closeJoin}>
           <form
             className="pad stack"
             onSubmit={(e) => {
               e.preventDefault()
-              join(selected)
+              join(selected, password.current?.value)
             }}
           >
-            <input
-              placeholder="房间密码"
-              required
-              type="password"
-              value={password}
-              maxLength={32}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            {error && <span role="alert">{error}</span>}
-            <button className="btn gold" disabled={busy}>
-              加入房间
+            <p className="joinSummary" role="status">
+              #{selected.id} · {maps[selected.map].name} · {selected.rounds} 回合
+              {!selected.locked && <><br />房间已公开，无需密码。</>}
+            </p>
+            {selected.locked && <input ref={password} placeholder="房间密码" required type="password" maxLength={32} />}
+            {status && <span role="alert">{status}</span>}
+            {error && !full && <span role="alert">{error}</span>}
+            <button className={full ? 'btn waitingNote' : 'btn gold'} disabled={!!status || busy || full}>
+              {full ? '房间已满' : '加入房间'}
             </button>
           </form>
         </Modal>
@@ -396,15 +459,34 @@ export function Lobby({
 }
 
 export function Chat({ online }: { online: Online }) {
-  const { room: r, self, send, blocked, block, mute, muted, mic, speaking, setUnread } = online
-  const [text, input] = useState('')
+  const { room: r, self, send, blocked, block, mute, muted, mic, speaking, readChat } = online
+  const { draft: { text }, setDraft } = online
   const [quick, preset] = useState(false)
   const [person, manage] = useState<number>()
   const log = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (log.current) log.current.scrollTop = log.current.scrollHeight
-    setUnread(0)
-  }, [r?.messages.at(-1)?.id])
+  const follow = useRef(true)
+  const messages = r?.messages.filter((m) => !blocked.includes(m.from)) ?? []
+  const latest = messages.at(-1)
+  function seeLatest() {
+    const el = log.current
+    if (!el) return
+    follow.current = true
+    el.scrollTop = el.scrollHeight
+    readChat()
+  }
+  useLayoutEffect(() => {
+    if (follow.current || latest?.from === self?.id) seeLatest()
+  }, [latest?.id])
+  useLayoutEffect(() => {
+    const el = log.current
+    if (!el) return
+    // 弹窗真正显示、展开快捷消息或横竖屏切换时，消息区的高度都会变化。
+    const observer = new ResizeObserver(() => {
+      if (follow.current || el.scrollHeight <= el.clientHeight) seeLatest()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   if (!r || !self) return null
   const host = self.id === r.host
   const peer = r.members.find((p) => p.id === person)
@@ -420,7 +502,7 @@ export function Chat({ online }: { online: Online }) {
             {p.id === r.host ? (
               <Crown color="#ed9218" />
             ) : p.ready && !r.game ? (
-              <Check color="#07ae83" />
+              <Check color="#07ae83" aria-label="已准备" />
             ) : null}
             {!p.online ? (
               <WifiOff />
@@ -464,18 +546,24 @@ export function Chat({ online }: { online: Online }) {
           </div>
         ))}
       </div>
-      <div ref={log} className="messages" role="log">
+      <div
+        ref={log}
+        className="messages"
+        role="log"
+        onScroll={({ currentTarget: el }) => {
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 1
+          if (follow.current) readChat()
+        }}
+      >
         {!r.messages.length && <p>和房间里的伙伴打个招呼吧</p>}
-        {r.messages
-          .filter((m) => !blocked.includes(m.from))
-          .map((m) => (
-            <div key={m.id}>
-              <b>{m.name}</b> {m.text}
-            </div>
-          ))}
+        {messages.map((m) => (
+          <div key={m.id}>
+            <b>{m.name}</b> {m.text}
+          </div>
+        ))}
       </div>
       {online.error && <span role="alert">{online.error}</span>}
-      {self.voiceLocked && <span role="status">房主已关闭你的麦克风</span>}
+      {self.voiceLocked && !self.textLocked && <span role="status">房主已关闭你的麦克风</span>}
       {quick && !self.textLocked && (
         <div className="quickChat">
           {['大家好！', '等我一下', '这步漂亮！', '手下留情呀', '好运来啦', '再来一局？'].map((line) => (
@@ -493,34 +581,49 @@ export function Chat({ online }: { online: Online }) {
         className="row"
         onSubmit={(e) => {
           e.preventDefault()
-          if (text.trim() && !self.textLocked)
-            send({ op: 'say', text }, () => {
-              input('')
-              preset(false)
-            })
+          if (text.trim() && !self.textLocked) {
+            setDraft({ text, sentAfter: r.messages.at(-1)?.id ?? 0 })
+            send({ op: 'say', text }, () => preset(false))
+          }
         }}
       >
         {mic}
-        <button
-          type="button"
-          className="small"
-          aria-label="快捷消息"
-          aria-expanded={quick}
-          disabled={self.textLocked}
-          onClick={() => preset(!quick)}
-        >
-          <Smile />
-        </button>
-        <input
-          value={text}
-          disabled={self.textLocked}
-          placeholder={self.textLocked ? '房主已将你禁言' : '发送消息…'}
-          maxLength={200}
-          onChange={(e) => input(e.target.value)}
-        />
-        <button className="bubble" aria-label="发送" disabled={!text.trim() || self.textLocked}>
-          <Send />
-        </button>
+        {self.textLocked ? (
+          <span role="status">{self.voiceLocked ? '房主已将你禁言并闭麦' : '房主已禁止你发送文字'}</span>
+        ) : (
+          <>
+            <button
+              type="button"
+              className="small"
+              aria-label="快捷消息"
+              aria-expanded={quick}
+              onClick={() => preset(!quick)}
+            >
+              <Smile />
+            </button>
+            <input
+              value={text}
+              placeholder="发送消息…"
+              maxLength={200}
+              onChange={(e) => setDraft({ text: e.target.value })}
+            />
+          </>
+        )}
+        {online.unread > 0 && (
+          <button
+            type="button"
+            className="small catchUp"
+            aria-label={'查看 ' + online.unread + ' 条新消息'}
+            onClick={seeLatest}
+          >
+            ↓ {online.unread}
+          </button>
+        )}
+        {!self.textLocked && (
+          <button className="bubble" aria-label="发送" disabled={!text.trim()}>
+            <Send />
+          </button>
+        )}
       </form>
       {peer && host && (
         <Modal title="房主管理" onClose={() => manage(undefined)}>
@@ -581,7 +684,7 @@ function RoomSettings({ online, close }: { online: Online; close: () => void }) 
           )
         }}
       >
-        <MapPicker map={map} pick={setMap} />
+        <MapPicker map={map} hero={online.self!.hero} pick={setMap} />
         <section className="stack choices">
           <label>
             房间名
@@ -607,7 +710,7 @@ function RoomSettings({ online, close }: { online: Online; close: () => void }) 
               onChange={(e) => setPassword(e.target.value)}
             />
           )}
-          <p>更换地图或回合数后，其他玩家需要重新准备。</p>
+          <p>改地图或回合数后，其他人需重新准备。</p>
           {online.error && <span role="alert">{online.error}</span>}
           <button className="btn gold" disabled={online.busy || !name.trim()}>
             保存设置
@@ -620,14 +723,40 @@ function RoomSettings({ online, close }: { online: Online; close: () => void }) 
 
 export function Waiting({ online, leave }: { online: Online; leave: () => void }) {
   const { room, send, status, busy, self } = online
-  const [copied, copy] = useState(false)
+  const [copyLabel, setCopyLabel] = useState('复制链接')
+  const linkInput = useRef<HTMLInputElement>(null)
   const [invite, setInvite] = useState(false)
   const [settings, configure] = useState(false)
   const [plan, showPlan] = useState(false)
+  const [changed, explain] = useState('')
+  const previous = useRef(room)
+  useLayoutEffect(() => {
+    const before = previous.current
+    previous.current = room
+    if (!before || !room || !self) return
+    const prior = before.members.find((m) => m.id === self.id)
+    if (self.ready) explain('')
+    else if (prior?.ready) {
+      const changes = []
+      if (before.map !== room.map) changes.push('地图')
+      if (before.rounds !== room.rounds) changes.push('回合数')
+      if (before.bots !== room.bots) changes.push('电脑人数')
+      if (prior.hero !== self.hero) changes.push('角色')
+      if (changes.length) explain(changes.join('和') + '已改')
+    }
+  }, [room, self])
   if (!room || !self) return null
   const r = room,
     host = r.host === self.id
-  const link = location.origin + '/rich/?room=' + r.id
+  let waiting = ''
+  if (host) {
+    const offline = r.members.filter((p) => !p.online).length
+    const pending = r.members.filter((p) => p.id !== r.host && !p.ready).length
+    if (r.members.length + r.bots < 2) waiting = '请邀请好友或添加电脑'
+    else if (offline) waiting = `等 ${offline} 位玩家重连`
+    else if (pending) waiting = `等 ${pending} 位玩家准备`
+  }
+  const link = invitePrefix + r.id
   return (
     <main className="lobby">
       <div className="panel lobbyPanel">
@@ -647,7 +776,7 @@ export function Waiting({ online, leave }: { online: Online; leave: () => void }
               <div>
                 <h3>{maps[r.map].name}</h3>
                 <p>
-                  {r.rounds} 回合 · {r.members.length}/{4 - r.bots} 位玩家 · {r.bots} 位电脑
+                  {r.rounds} 回合 · {r.members.length}/{4 - r.bots} 人 · {r.bots} 位电脑
                 </p>
               </div>
               <button className="planBtn" onClick={() => showPlan(true)}>
@@ -683,17 +812,18 @@ export function Waiting({ online, leave }: { online: Online; leave: () => void }
               </div>
             )}
             <button
-              className="btn gold"
-              disabled={!!status || busy}
+              className={waiting ? 'btn waitingNote' : !host && self.ready ? 'btn blue' : 'btn gold'}
+              aria-live="polite"
+              disabled={!!waiting || !!status || busy}
               onClick={() => send({ op: host ? 'start' : 'ready' })}
             >
-              {host ? '开始游戏' : self.ready ? '取消准备' : '准备'}
+              {host ? waiting || '开始游戏' : self.ready ? '取消准备' : changed ? changed + ' · 重新准备' : '准备'}
             </button>
           </section>
           <Chat online={online} />
         </div>
       </div>
-      {plan && <Plan map={r.map} key={r.map} close={() => showPlan(false)} />}
+      {plan && <Plan map={r.map} hero={self.hero} key={r.map} close={() => showPlan(false)} />}
       {settings && host && (
         <RoomSettings
           online={online}
@@ -704,22 +834,28 @@ export function Waiting({ online, leave }: { online: Online; leave: () => void }
         />
       )}
       {invite && (
-        <Modal title="邀请好友" onClose={() => setInvite(false)}>
+        <Modal title="邀请好友" kind="invite" onClose={() => setInvite(false)}>
           <div className="pad stack">
             <h3>房间号 {r.id}</h3>
             <p>把链接发给好友，登录后就能找到这间房。{r.locked ? '请另行告知房间密码。' : ''}</p>
-            <input aria-label="邀请链接" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
+            <input ref={linkInput} aria-label="邀请链接" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
             {navigator.clipboard && (
               <button
                 className="btn gold"
+                aria-live="polite"
                 onClick={async () => {
-                  await navigator.clipboard.writeText(link)
-                  copy(true)
-                  setTimeout(() => copy(false), 1800)
+                  try {
+                    await navigator.clipboard.writeText(link)
+                    setCopyLabel('已复制')
+                  } catch {
+                    linkInput.current?.focus()
+                    setCopyLabel('请手动复制上方链接')
+                  }
+                  setTimeout(() => setCopyLabel('复制链接'), 2200)
                 }}
               >
                 <Copy />
-                {copied ? '已复制' : '复制链接'}
+                {copyLabel}
               </button>
             )}
           </div>

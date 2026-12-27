@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Minus, Plus, ChartCandlestick } from 'lucide-react'
-import { development, holdings, priceText, type Game, type Action } from '../shared/game.ts'
+import { development, dividends, holdings, priceText, type Game, type Action } from '../shared/game.ts'
 import { shareCount, shareLimit } from '../shared/encounters.ts'
 import { maps, districts } from '../shared/world.ts'
+import { pastLastRoll } from './forecast.ts'
 import { Art, Modal } from './ui.tsx'
 
 function Chart({ history }: { history: number[] }) {
@@ -59,28 +60,46 @@ export function Market({
   const [zone, setZone] = useState(0)
   const [qty, setQty] = useState(1)
   const p = g.players[seat]
+  const count = shareCount(p)
+  const payout = dividends(g, p)
+  const perShare = 5 + development(g, zone)
+  const payday = g.round % 4 ? '第 ' + Math.ceil(g.round / 4) * 4 + ' 回合' : '本回合'
   const name = maps[g.map].streets[zone]
   const history = g.market[zone]
   const price = history.at(-1)!
   const owned = p.shares[zone],
-    available = shareLimit - shareCount(p)
+    available = shareLimit - count
   const buy = Math.min(available, Math.floor(p.cash / price))
   const max = Math.max(1, owned, buy)
   const total = qty * price
+  const trade = canTrade && g.traded && g.events.find((e) => e.actor === seat && e.kind === 'trade')
+  let waiting = '轮到你时，可在掷骰前交易。'
+  if (p.out) waiting = '已破产，只能查看行情。'
+  else if (g.turn === seat && g.phase === 'fork') waiting = '请回棋盘选路，还剩 ' + g.remaining + ' 步。'
+  else if (g.turn === seat && g.phase === 'land')
+    waiting = '请回棋盘决定是否' + (g.lots[p.pos].level ? '升级' : '购地') + '。'
+  else if (pastLastRoll(g, seat)) waiting = '最后一回合已掷骰，不能再交易。'
+  else if (g.turn === seat && g.phase !== 'roll') waiting = '本回合已掷骰，只能查看行情。'
+  let buyHint = '买后现金 ' + priceText(p.cash - total)
+  if (!available) buyHint = '已持满 ' + shareLimit + ' 股'
+  else if (qty > available) buyHint = total > p.cash ? '现金不足且持股超限' : '最多持有 ' + shareLimit + ' 股'
+  else if (total > p.cash) buyHint = '还差 ' + priceText(total - p.cash) + ' 金币'
+  let sellHint = '卖后现金 ' + priceText(p.cash + total)
+  if (qty > owned) sellHint = owned ? '仅持有 ' + owned + ' 股' : '未持有'
   return (
     <Modal title="海岛股市" onClose={close} kind="market">
       <div className="pad stack">
         <div className="row wallet">
           <span>
             <Art i={12} />
-            {priceText(p.cash)}
+            现金 {priceText(p.cash)}
           </span>
           <span>
             <ChartCandlestick />
             市值 {priceText(holdings(g, seat))}
           </span>
           <b>
-            {shareCount(p)} / {shareLimit} 股
+            {count}/{shareLimit} 股
           </b>
         </div>
         <div className="listings">
@@ -92,6 +111,7 @@ export function Market({
                 key={i}
                 aria-pressed={zone === i}
                 onClick={() => {
+                  if (i === zone) return
                   setZone(i)
                   setQty(1)
                 }}
@@ -113,11 +133,15 @@ export function Market({
         <div className="priceChart">
           <div className="row">
             <b>{name} · 走势</b>
-            <span>每股分红 {5 + development(g, zone)} 金币</span>
+            <span>每股分红 {perShare} 金币</span>
           </div>
           <Chart history={history} />
         </div>
-        <p>每回合结束时更新股价，每 4 回合分红。对应街区的房产等级越高，分红越多。每人最多持有 8 股。</p>
+        <p>
+          <b>{payday}收盘 · 当前预计分红 {payout}</b>
+          <br />
+          每回合限交易一次，收盘调价。每 4 回合按持股和房产等级分红。
+        </p>
         {canTrade && !g.traded ? (
           <>
             <div className="row order">
@@ -140,28 +164,44 @@ export function Market({
               >
                 <Plus />
               </button>
-              <b>合计 {priceText(total)} 金币</b>
+              <div>
+                <b>合计 {priceText(total)} 金币</b>
+                <small>最多可买 {buy} 股</small>
+              </div>
             </div>
             <div className="row equal">
               <button
                 className="soft"
+                aria-label={'卖出 ' + qty + ' 股'}
+                aria-describedby={qty <= owned ? 'sellHint sellPayout' : 'sellHint'}
                 disabled={qty > owned}
                 onClick={() => send({ type: 'trade', index: zone, target: -qty })}
               >
                 卖出 {qty} 股
+                <small id="sellHint">{sellHint}</small>
+                {qty <= owned && <small id="sellPayout">预计分红 {payout - qty * perShare}</small>}
               </button>
               <button
                 className="btn gold"
+                aria-label={'买入 ' + qty + ' 股'}
+                aria-describedby={qty <= buy ? 'buyHint buyPayout' : 'buyHint'}
                 disabled={qty > buy}
                 onClick={() => send({ type: 'trade', index: zone, target: qty })}
               >
                 买入 {qty} 股
+                <small id="buyHint">{buyHint}</small>
+                {qty <= buy && <small id="buyPayout">预计分红 {payout + qty * perShare}</small>}
               </button>
             </div>
           </>
         ) : (
           <div className="rule">
-            {g.traded && canTrade ? '本回合已交易' : '轮到你掷骰前，可买入或卖出一次'}
+            {canTrade && g.traded ? (
+              <>
+                <b>本回合已交易</b>
+                {trade && <p>{trade.text}</p>}
+              </>
+            ) : waiting}
           </div>
         )}
       </div>

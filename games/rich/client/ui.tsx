@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   X,
   ChevronLeft,
@@ -10,6 +10,7 @@ import {
   Blocks,
   Backpack,
   ArrowUpRight,
+  CircleHelp,
   ShieldCheck,
   UsersRound,
   Dices,
@@ -54,6 +55,20 @@ export function Preview({ map }: { map: number }) {
     />
   )
 }
+// 只传本人本次操作的截止时间，读秒只刷新数字，不重绘对话框内容。
+export const DialogDeadline = createContext(0)
+export function Timer({ end }: { end: number }) {
+  const [now, set] = useState(Date.now)
+  const seconds = Math.max(0, Math.ceil((end - now) / 1000))
+  useEffect(() => {
+    if (!seconds) return
+    // 棋盘和后打开的对话框都在剩余时间跨过整秒时刷新。
+    const next = end - (seconds - 1) * 1000
+    const n = window.setTimeout(() => set(Date.now()), next - Date.now())
+    return () => clearTimeout(n)
+  }, [end, now, seconds])
+  return <span className="time">{seconds} 秒</span>
+}
 export function Modal({
   title,
   children,
@@ -68,6 +83,7 @@ export function Modal({
   kind?: string
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const deadline = useContext(DialogDeadline)
   useEffect(() => {
     const d = dialog.current!
     d.showModal()
@@ -89,6 +105,12 @@ export function Modal({
     >
       <div className="sheet">
         <header className="panelTitle">
+          {deadline > 0 && (
+            <span className="myTurn">
+              <span role="status">轮到你</span>
+              <Timer key={deadline} end={deadline} />
+            </span>
+          )}
           <h2>{title}</h2>
           {onClose && (
             <button aria-label="关闭" className="bubble close" onClick={onClose} type="button">
@@ -110,10 +132,12 @@ export function Back({ go }: { go: () => void }) {
 }
 export function Options({
   close,
+  guide,
   fast,
   onQuality,
 }: {
   close: () => void
+  guide?: () => void
   fast: boolean
   onQuality: (v: boolean) => void
 }) {
@@ -121,6 +145,16 @@ export function Options({
   return (
     <Modal title="游戏设置" onClose={close}>
       <div className="stack pad">
+        <button
+          className="soft"
+          onClick={() => {
+            prefs.muted = 1 - prefs.muted
+            volume()
+            refresh((p) => p + 1)
+          }}
+        >
+          {prefs.muted ? '恢复声音' : '全部静音'}
+        </button>
         {(
           [
             ['music', '背景音乐'],
@@ -138,7 +172,6 @@ export function Options({
               value={prefs[k]}
               onChange={(e) => {
                 prefs[k] = Number(e.target.value)
-                prefs.muted = 0
                 volume()
                 refresh((p) => p + 1)
               }}
@@ -150,32 +183,32 @@ export function Options({
             <b>{prefs[k]}</b>
           </label>
         ))}
-        <button
-          className="soft"
-          onClick={() => {
-            prefs.muted = 1 - prefs.muted
-            volume()
-            refresh((p) => p + 1)
-          }}
-        >
-          {prefs.muted ? '恢复声音' : '全部静音'}
-        </button>
         <div className="choice">
           <b>画面质量</b>
           <Tabs options={['精致', '流畅']} selected={Number(fast)} select={(v) => onQuality(!!v)} />
         </div>
-        {document.fullscreenEnabled && (
-          <button
-            className="soft"
-            onClick={async () => {
-              if (document.fullscreenElement) await document.exitFullscreen()
-              else await document.documentElement.requestFullscreen()
-              refresh((p) => p + 1)
-            }}
-          >
-            <ArrowUpRight />
-            {document.fullscreenElement ? '退出全屏' : '全屏游戏'}
-          </button>
+        {(document.fullscreenEnabled || guide) && (
+          <div className="row equal quickSettings">
+            {document.fullscreenEnabled && (
+              <button
+                className="soft"
+                onClick={async () => {
+                  if (document.fullscreenElement) await document.exitFullscreen()
+                  else await document.documentElement.requestFullscreen()
+                  refresh((p) => p + 1)
+                }}
+              >
+                <ArrowUpRight />
+                {document.fullscreenElement ? '退出全屏' : '全屏游戏'}
+              </button>
+            )}
+            {guide && (
+              <button className="soft compactGuide" onClick={guide}>
+                <CircleHelp />
+                玩法指南
+              </button>
+            )}
+          </div>
         )}
       </div>
     </Modal>
@@ -185,8 +218,8 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
   const [tab, setTab] = useState(0)
   return (
     <Modal title="玩法指南" onClose={close} kind="guide">
-      <div className="stack pad">
-        <Tabs options={['玩法', '卡片', '地图']} selected={tab} select={setTab} />
+      <Tabs options={['玩法', '卡片', '地图']} selected={tab} select={setTab} />
+      <div className="stack pad" key={tab}>
         {tab === 0 && practice && (
           <button className="practiceEntry" onClick={practice}>
             <Art i={13} />
@@ -207,12 +240,12 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
             [
               Dices,
               '掷骰出发',
-              '每回合掷骰前可使用一张卡。用遥控骰子、建造锤、拆迁炮、路障或地雷时，可以直接在路线图上选目标。顺着箭头前进，经过起点领 600 金币并抽卡。手牌上限 6 张。被路障或地雷拦停，仍会触发所在格的效果。',
+              '每回合掷骰前可使用一张卡。用遥控骰子、建造锤、拆迁炮、路障或地雷时，可以直接在路线图上选目标。顺行经过起点领至少 600 金币并抽卡，点起点看本局奖励。手牌上限 6 张。被路障或地雷拦停，仍会触发所在格的效果。',
             ],
             [
               MapPinned,
               '分岔选路',
-              '掷骰前点「看落点」比较各条路线，选个目的地让金色箭头引路。到了岔路口，可以跟着箭头走，也可以改道。正好停在路口可得 150 金币，下次掷骰再选。用回头箭倒退时也能在交汇处选路。',
+              '掷骰前或遇到连续岔路时，点「看落点」比较各条路线，选个目的地让金色箭头引路。到了岔路口，可以跟着箭头走，也可以改道。正好停在路口可得 150 金币，下次掷骰再选。用回头箭倒退时也能在交汇处选路。',
             ],
             [
               Blocks,
@@ -222,7 +255,7 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
             [
               MapPinned,
               '探索小岛',
-              '点摄像机跟随角色，点地图名打开路线图，选目的地比较不同走法，点「沿路引导」后跟着金色箭头走。点房屋或路面看详情，拖动旋转，滚轮或双指缩放。宝藏格送金币，爱心格可接受岛民邀约，问号格有奖有罚，道具店能买卡，维修站收 250 金币。',
+              '点地图名打开路线图，可以跟随角色，也能选目的地比较不同走法。点「沿路引导」后跟着金色箭头走。点房屋或路面看详情，拖动旋转，滚轮或双指缩放。宝藏格送金币，爱心格可接受岛民邀约，问号格有奖有罚，道具店能买卡，维修站收 250 金币。',
             ],
             [
               ChartCandlestick,
@@ -232,7 +265,7 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
             [
               Backpack,
               '变卖房产',
-              '点头像查看资产排行、房产清单和每回合的资产走势。在房产详情里点「定位房屋」就能看到它在棋盘上的位置。掷骰前可按价值的 60% 出售。支付费用时现金不足会先卖股票，再从低价房产开始自动变卖，仍不够就破产。单人破产后可继续观战或直接结算。',
+              '点头像查看资产排行、房产清单和每回合的资产走势。在房产详情里点「定位房屋」就能看到它在棋盘上的位置。掷骰前可按价值的 60% 出售。支付费用时现金不足会先卖股票，再从低价房产开始自动变卖，仍不够就破产。如果对手全是电脑，破产后可继续观战或直接结算。',
             ],
             [
               Dices,
@@ -364,23 +397,33 @@ export function Heroes({
     </>
   )
 }
-export function Plan({ map, close }: { map: number; close: () => void }) {
+export function Plan({ map, hero, close }: { map: number; hero: number; close: () => void }) {
   const board = boards[map]
   return (
     <Modal title={maps[map].name + ' · 路线图'} kind="atlas" onClose={close}>
-      <div className="pad">
+      <div className="pad openingPlan">
         <div className="rule">
           <b>
             {board.length} 格 · {board.filter((t) => t.kind === 'fork').length} 处岔路
           </b>
           {maps[map].desc}
         </div>
-        <RouteMap map={map} />
+        <RouteMap map={map} hero={hero} />
       </div>
     </Modal>
   )
 }
-export function Challenges({ map, g, select }: { map: number; g?: Game; select?: (m: number) => void }) {
+export function Challenges({
+  map,
+  g,
+  select,
+  newMedals,
+}: {
+  map: number
+  g?: Game
+  select?: (m: number) => void
+  newMedals?: number[]
+}) {
   const goals = progress(map, g)
   const tip = [
     '灯塔栈桥比金砂长滩少走 2 步，更快回到起点。',
@@ -431,11 +474,26 @@ export function Challenges({ map, g, select }: { map: number; g?: Game; select?:
       </div>
       {goals.map(({ label, target, value, met }, i) => {
         const success = g ? met : stars[i]
+        let status = stars[i] ? '已收集' : '待挑战'
+        if (g) {
+          if (newMedals?.includes(i)) status = '新收集'
+          else if (met) status = g.phase === 'over' ? '再次达成' : '已满足'
+          else if (target > 1) status = value + ' / ' + target
+          else status = '未达成'
+        }
+        const past = g?.phase === 'over' && stars[i] && !met
         return (
           <div className={'objective row' + (success ? ' done' : '')} key={i}>
             <Star className={stars[i] ? 'earned' : ''} />
             <div>
               <b>{label}</b>
+              {g && map === 3 && i === 0 && value > 0 && !met && (
+                <small className="playedCards">
+                  用过{g.players[0].report.cardTypes.map((k, n) => (
+                    <span key={k}>{cards[k].name}{n + 1 < value && '、'}</span>
+                  ))}
+                </small>
+              )}
               {g && target > 1 && (
                 <div className="goalBar">
                   <i style={{ width: (100 * value) / target + '%' }} />
@@ -443,17 +501,9 @@ export function Challenges({ map, g, select }: { map: number; g?: Game; select?:
               )}
             </div>
             <small>
-              {success
-                ? g
-                  ? g.phase === 'over'
-                    ? '已达成'
-                    : '已满足'
-                  : '已收集'
-                : g && target > 1
-                  ? value + ' / ' + target
-                  : g
-                    ? '未达成'
-                    : '待挑战'}
+              {past && '之前已收集'}
+              {past && target > 1 && <br />}
+              {(!past || target > 1) && status}
             </small>
           </div>
         )
@@ -476,7 +526,7 @@ function Album({ map, pick, close }: { map: number; pick: (m: number) => void; c
   const [isle, select] = useState(map)
   return (
     <Modal title="海岛挑战" onClose={close} kind="album">
-      <div className="stack pad">
+      <div className="stack pad pickIsland">
         <Challenges map={isle} select={select} />
         <button
           className="btn gold"
@@ -493,10 +543,12 @@ function Album({ map, pick, close }: { map: number; pick: (m: number) => void; c
 }
 export function MapPicker({
   map,
+  hero,
   pick,
   single = false,
 }: {
   map: number
+  hero: number
   pick: (map: number) => void
   single?: boolean
 }) {
@@ -519,7 +571,7 @@ export function MapPicker({
         </button>
       </h3>
       {book && <Album map={map} pick={pick} close={() => openBook(false)} />}
-      {plan && <Plan map={map} close={() => show(false)} />}
+      {plan && <Plan map={map} hero={hero} close={() => show(false)} />}
       <div className="mapGrid">
         {maps.map((m, i) => (
           <button type="button" aria-label={m.name} key={i} aria-pressed={map === i} onClick={() => pick(i)}>
@@ -559,7 +611,7 @@ export function Setup({
   return (
     <Modal title={online ? '创建房间' : '单人游戏'} onClose={close} wide kind="setup">
       <div className="setupContent pad">
-        <MapPicker single={!online} map={s.map} pick={(map) => set({ ...s, map })} />
+        <MapPicker single={!online} map={s.map} hero={s.hero} pick={(map) => set({ ...s, map })} />
         <section className="stack choices">
           <h3>
             <UsersRound />
@@ -593,10 +645,10 @@ export function Setup({
             />
           </div>
           {online && (
-            <>
+            <div className="roomFields">
               <input
                 aria-label="房间名"
-                placeholder="房间名（选填）"
+                placeholder="房名（选填）"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={20}
@@ -605,12 +657,12 @@ export function Setup({
                 type="password"
                 autoComplete="new-password"
                 aria-label="房间密码"
-                placeholder="设置密码（留空即公开）"
+                placeholder="密码（留空公开）"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 maxLength={32}
               />
-            </>
+            </div>
           )}
           {error && <div role="alert">{error}</div>}
           <button className="btn gold" disabled={busy} onClick={() => start(s, name, password)}>

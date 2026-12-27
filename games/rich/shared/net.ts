@@ -1,5 +1,5 @@
 import type { Seat, Game, Action } from './game.ts'
-import type { Settings, User } from './world.ts'
+import type { Settings } from './world.ts'
 
 export type Member = Seat & {
   online: boolean
@@ -7,6 +7,10 @@ export type Member = Seat & {
   mic: boolean
   textLocked: boolean
   voiceLocked: boolean
+}
+export type PausedTurn = Pick<Seat, 'id' | 'name'> & Pick<Game, 'phase' | 'remaining'> & {
+  pos: number
+  level: number
 }
 export type RoomInfo = {
   id: string
@@ -20,6 +24,7 @@ export type RoomInfo = {
   playing: boolean
   round?: number
   names?: string[]
+  progress?: PausedTurn
 }
 export type Message = { id: number; from: number; name: string; hero: number; text: string }
 export type Room = RoomInfo & { members: Member[]; messages: Message[]; game?: Game; deadline: number; paused: boolean }
@@ -29,7 +34,7 @@ export type Request =
   | { op: 'moderate'; id: number; channel: 'voice' | 'text'; locked: boolean }
   | { op: 'join'; id: string; password: string; hero: number }
   | { op: 'return'; id: string }
-  | { op: 'leave' | 'ready' | 'start' | 'reset' | 'save' | 'resume' }
+  | { op: 'leave' | 'ready' | 'start' | 'reset' | 'save' | 'resume' | 'finish' }
   | { op: 'hero'; hero: number }
   | { op: 'bots'; bots: number }
   | { op: 'say'; text: string }
@@ -38,6 +43,5 @@ export type Request =
 export type Packet =
   | { type: 'lobby'; rooms: RoomInfo[] }
   | { type: 'room'; room: Room | null }
-  | { type: 'account'; user: User }
   | { type: 'message'; message: Message }
   | { type: 'reply'; tag: number; error?: string }

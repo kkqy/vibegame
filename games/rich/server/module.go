@@ -18,7 +18,6 @@ func Open(s platform.Services) (platform.Game, error) {
 		Lobby:     lobby,
 		SaveSlots: []string{"solo", "medals"},
 		Interval:  time.Second / 30,
-		Profile:   func(uid int) (any, error) { return lobby.record(uid) },
 		Queries: map[string]platform.Query{
 			"history": func(uid int, _ url.Values) (any, error) { return lobby.history(uid) },
 		},

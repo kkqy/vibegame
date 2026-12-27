@@ -401,6 +401,7 @@ function software(canvas: HTMLCanvasElement) {
       brush.drawImage(tag.material.map!.image as HTMLCanvasElement, pos.x - w * 0.5, pos.y - h * 0.5, w, h)
     }
     if (motion) ctx.drawImage(smooth, 0, 0, canvas.width, canvas.height)
+    return motion
   }
   function setAnimationLoop(callback: ((now: number) => void) | null) {
     cancelAnimationFrame(animation)

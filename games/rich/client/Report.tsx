@@ -1,13 +1,51 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Game } from '../shared/game.ts'
-import { assets, priceText } from '../shared/game.ts'
+import { assets, holdings, priceText } from '../shared/game.ts'
 import { colors } from '../shared/world.ts'
 import { Avatar } from './ui.tsx'
 
+export function FinalRanking({ g, seat, rank }: { g: Game; seat: number; rank: number[] }) {
+  return (
+    <div className="standings">
+      {rank.map((s, i) => {
+        const p = g.players[s]
+        const total = assets(g, s)
+        const stock = holdings(g, s)
+        return (
+          <div className={s === seat ? 'rank self' : 'rank'} key={s}>
+            <b>{i + 1}</b>
+            <Avatar hero={p.hero} />
+            <div>
+              <div className="finalSum">
+                <strong>{p.name}</strong>
+                {s === seat && <small>你</small>}
+                {p.out && <small className="risk">已破产</small>}
+                <b>总资产 {priceText(total)}</b>
+              </div>
+              <p>
+                <span>现金 {priceText(p.cash)}</span>
+                <span>房产 {priceText(total - p.cash - stock)}</span>
+                <span>股票 {priceText(stock)}</span>
+              </p>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // 玩家可以逐回合拖动时间轴，比较每位玩家在同一时刻的资产。
-export function Report({ g, seat }: { g: Game; seat: number }) {
-  const [focus, select] = useState(seat)
+export function Report({ g, focus, select }: { g: Game; focus: number; select: (seat: number) => void }) {
   const [cursor, seek] = useState<number>()
+  const chart = useRef<SVGSVGElement>(null)
+  useEffect(() => {
+    // 图内滑动只拖时间轴。浏览器启动惯性滚动时，会把紧接着点头像当作停止滚动。
+    const svg = chart.current!
+    const start = (e: TouchEvent) => e.preventDefault()
+    svg.addEventListener('touchstart', start, { passive: false })
+    return () => svg.removeEventListener('touchstart', start)
+  }, [])
   const over = g.phase === 'over'
   const data = g.players.map((p, i) => (over ? p.report.values : [...p.report.values, assets(g, i)]))
   const last = data[0].length - 1
@@ -23,7 +61,16 @@ export function Report({ g, seat }: { g: Game; seat: number }) {
       : '第 ' + (step + origin) + ' 回合'
   const min = Math.max(0, Math.floor((Math.min(...data.flat()) - 501) / 1000) * 1000)
   const max = Math.ceil((Math.max(...data.flat()) + 501) / 1000) * 1000
-  const x = (i: number) => 48 + (293 * i) / last
+  const left = 48,
+    span = 293,
+    width = 358
+  const x = (i: number) => left + (span * i) / last
+  function scrub(svg: SVGSVGElement, clientX: number) {
+    const rect = svg.getBoundingClientRect()
+    const position = ((clientX - rect.left) / rect.width) * width
+    const n = Math.round(((position - left) / span) * last)
+    seek(n >= last ? undefined : Math.max(0, n))
+  }
   const y = (v: number) => 141 - (120 * (v - min)) / (max - min)
   const p = g.players[focus],
     stats = p.report
@@ -35,9 +82,17 @@ export function Report({ g, seat }: { g: Game; seat: number }) {
       </div>
       <div className="curve">
         <svg
-          viewBox="0 0 358 158"
+          ref={chart}
+          viewBox={`0 0 ${width} 158`}
           role="img"
           aria-label={p.name + heading + '的总资产 ' + priceText(data[focus][step])}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId)
+            scrub(e.currentTarget, e.clientX)
+          }}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e.currentTarget, e.clientX)
+          }}
         >
           {[max, (max + min) / 2, min].map((n) => (
             <g key={n}>
@@ -99,7 +154,10 @@ export function Report({ g, seat }: { g: Game; seat: number }) {
           </button>
         ))}
       </div>
-      <h3>{p.name} · 本局累计</h3>
+      <h3>
+        {p.name} · 本局累计
+        {end && p.out && <small className="risk">已破产</small>}
+      </h3>
       <div className="reportTotals">
         <span>
           收租 <b>{priceText(stats.collected)}</b>

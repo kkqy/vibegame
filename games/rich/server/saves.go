@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"log"
 	"math/rand/v2"
+	"strings"
 
 	"github.com/kkqy/vibegame/internal/saves"
 )
@@ -54,6 +55,26 @@ func (l *Lobby) restore() error {
 		}
 		g := data.Game
 		g.board = catalog.Boards[g.Map]
+		// 旧存档的领牌记录只有本人文案，恢复时补上公开摘要。
+		for i, e := range g.Events {
+			if e.PublicText != "" || e.Kind != "card" && e.Kind != "coin" {
+				continue
+			}
+			name := g.Players[e.Actor].Name
+			switch {
+			case strings.HasPrefix(e.Text, name+" 获得 "):
+				g.Events[i].PublicText = name + " 获得了卡片"
+			case strings.HasPrefix(e.Text, name+" 买了"):
+				g.Events[i].PublicText = name + " 买了 1 张卡片"
+			case strings.HasPrefix(e.Text, name+" 选择了"):
+				for _, card := range catalog.Cards {
+					if strings.Contains(e.Text, "，获得 "+card.Name) {
+						g.Events[i].PublicText = name + " 领取了活动奖励"
+						break
+					}
+				}
+			}
+		}
 		if err := g.rng.UnmarshalBinary(data.Random); err != nil {
 			return err
 		}

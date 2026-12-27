@@ -43,7 +43,6 @@ button {
   user-select: none;
   background: none;
   transition:
-    translate 0.15s,
     filter 0.15s,
     box-shadow 0.15s;
 }
@@ -52,9 +51,9 @@ button:disabled {
   cursor: default;
   filter: grayscale(0.55);
 }
-button:active:enabled {
-  translate: 0 3px;
-  filter: brightness(0.97);
+/* 按下时只改变明暗和阴影，按钮移位会让贴边点下的手指在松开时落到按钮外。 */
+button:where(:active:enabled) {
+  filter: brightness(0.92);
 }
 button:focus-visible,
 input:focus-visible {
@@ -62,12 +61,8 @@ input:focus-visible {
   outline-offset: 3px;
 }
 @media (hover: hover) {
-  button:enabled:hover {
+  button:where(:enabled:hover:not(:active)) {
     filter: brightness(1.055);
-    translate: 0 -2px;
-  }
-  button:enabled:active {
-    translate: 0 3px;
   }
 }
 svg {
@@ -320,6 +315,12 @@ h3 svg {
   border-radius: 99px;
   white-space: nowrap;
 }
+.menuBtn:enabled:active,
+.btn:enabled:active {
+  box-shadow:
+    inset 0 0.12em 0.18em #59310945,
+    0 0.09em var(--edge);
+}
 .menuBtn {
   width: 66%;
   aspect-ratio: 4.45;
@@ -360,15 +361,21 @@ h3 svg {
   stroke-width: 4;
   opacity: 0.82;
 }
+.learn {
+  display: flex;
+  gap: 8px;
+  margin-top: 1%;
+}
 .help {
   font-size: clamp(0.98rem, 1rem + 0.15vw, 1.35rem);
   letter-spacing: 0.055em;
   color: white;
   text-shadow: 0 2px 3px #0d498c;
   height: 44px;
-  margin-top: 1%;
-  padding: 0 1.2em;
-  background: #0061a785;
+  padding: 0 0.65em;
+  gap: 0.27em;
+  white-space: nowrap;
+  background: #005593b0;
   border-radius: 30px;
   border: 2px solid #fff9;
   box-shadow: 0 2px 6px #13588226;
@@ -427,8 +434,10 @@ h3 svg {
     width: min(69vw, 34dvh);
     min-height: 44px;
   }
-  .help {
+  .learn {
     margin: 0;
+  }
+  .help {
     font-size: 1rem;
     height: 42px;
   }
@@ -467,6 +476,10 @@ h3 svg {
   .help {
     font-size: 0.85rem;
     height: 33px;
+    padding-inline: 0.55em;
+  }
+  .help svg {
+    display: none;
   }
   .top {
     --d: 39px;
@@ -567,6 +580,7 @@ dialog::backdrop {
 }
 .soft,
 .small,
+.waitingNote,
 .tabs {
   background: #e2f3ff;
   border: 2px solid #c8e6ff;
@@ -611,11 +625,26 @@ dialog::backdrop {
 .guide {
   width: min(510px, 95vw);
 }
+.guide .sheet {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 8px);
+}
 .guide .tabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  flex: none;
+  margin: 16px 16px 5px;
+}
+.guide .stack {
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-top: 11px;
+}
+@media (max-height: 400px) {
+  .guide .tabs {
+    margin-top: 7px;
+  }
+  .guide .stack {
+    padding-block: 4px 9px;
+  }
 }
 .info {
   display: flex;
@@ -692,6 +721,9 @@ dialog::backdrop {
 }
 .choices .btn {
   margin-top: auto;
+}
+.roomFields {
+  display: contents;
 }
 .heroes {
   position: relative;
@@ -877,6 +909,10 @@ dialog::backdrop {
 .roomList {
   max-height: 55dvh;
 }
+.lobbyPanel .panelTitle .bubble:last-child {
+  left: auto;
+  right: 9px;
+}
 .roomLine {
   width: 100%;
   gap: 18px;
@@ -892,8 +928,10 @@ dialog::backdrop {
   gap: 6px;
   overflow-wrap: anywhere;
 }
-.roomLine span {
+.roomLine span:not(.preview) {
   margin-left: auto;
+  white-space: nowrap;
+  flex: none;
 }
 .roomLine > b {
   flex: none;
@@ -902,6 +940,17 @@ dialog::backdrop {
 .roomLine p {
   font-size: 14px;
   color: #6383a5;
+  overflow-wrap: anywhere;
+}
+.roomLine .roomStep {
+  color: #0869b9;
+}
+.roomLine bdi {
+  display: inline-block;
+}
+.joinSummary {
+  font-size: 14px;
+  text-align: center;
 }
 .roomLine svg,
 .peer > svg {
@@ -923,6 +972,11 @@ dialog::backdrop {
 }
 .waiting > section {
   min-width: 0;
+}
+.waitingNote:disabled {
+  opacity: 1;
+  filter: none;
+  box-shadow: none;
 }
 .roomMap {
   position: relative;
@@ -971,8 +1025,11 @@ dialog::backdrop {
   font-size: 0.95rem;
 }
 .peer b {
-  overflow-wrap: anywhere;
   margin-right: auto;
+  min-width: 0;
+  line-height: 1.25;
+  text-wrap: balance;
+  word-break: break-all;
 }
 .peer .face {
   width: 32px;
@@ -1005,7 +1062,8 @@ dialog::backdrop {
 .messages {
   min-height: 112px;
   height: 0;
-  flex: 1;
+  /* 按剩余高度滚动，避免长消息把等候房和输入框一起撑出屏幕。 */
+  flex: 1 1 0px;
   background: #e0f3ff;
   border-radius: 16px;
   padding: 10px 14px;
@@ -1042,10 +1100,6 @@ dialog::backdrop {
   .lobbyPanel .panelTitle {
     flex-wrap: wrap;
     padding: 8px 44px;
-  }
-  .lobbyPanel .panelTitle .bubble:last-child {
-    left: auto;
-    right: 9px;
   }
   .lobbyPanel .btn {
     padding: 8px 13px;
@@ -1129,11 +1183,25 @@ dialog::backdrop {
   }
 }
 @media (min-width: 610px) and (max-height: 530px) {
-  .setup {
-    max-height: calc(100dvh - 24px);
-  }
   .panel.wide {
     width: min(96vw, 880px);
+  }
+  .rule,
+  .trait {
+    font-size: 13px;
+    line-height: 1.35;
+    padding: 6px 9px;
+  }
+  .tabs {
+    min-height: 38px;
+  }
+  .tabs button {
+    font-size: 14px;
+  }
+}
+@media (min-width: 480px) and (max-height: 530px) {
+  .setup {
+    max-height: calc(100dvh - 24px);
   }
   .setup .panelTitle {
     padding: 4px 48px;
@@ -1171,22 +1239,10 @@ dialog::backdrop {
     border-radius: 8px;
     margin-bottom: 1px;
   }
-  .rule,
-  .trait {
-    font-size: 13px;
-    line-height: 1.35;
-    padding: 6px 9px;
-  }
   .choices {
     gap: 9px;
   }
   .choice {
-    font-size: 14px;
-  }
-  .tabs {
-    min-height: 38px;
-  }
-  .tabs button {
     font-size: 14px;
   }
   .choices .btn {
@@ -1229,6 +1285,7 @@ dialog::backdrop {
   }
   .setup .tabs {
     min-height: 38px;
+    padding: 1px;
   }
   .choices .btn {
     min-height: 42px;
@@ -1237,16 +1294,35 @@ dialog::backdrop {
   }
 }
 
-@media (max-height: 615px) and (orientation: portrait), (min-width: 610px) and (max-height: 420px) {
+@media (min-width: 480px) and (max-height: 420px) {
   .setup .choices > h3 {
     display: none;
   }
+  .setup .demoLine {
+    right: 50px;
+    bottom: calc(100% + 15px);
+  }
+}
+@media (max-height: 615px) and (orientation: portrait) {
+  .setup .mapGrid .preview {
+    aspect-ratio: 2.1;
+  }
+  .setup .choices h3 svg {
+    width: 18px;
+    height: 18px;
+  }
+  .setup .demoLine {
+    padding-block: 3px;
+    bottom: calc(100% + 7px);
+  }
+}
+@media (max-height: 615px) and (orientation: portrait), (min-width: 480px) and (max-height: 420px) {
   .setup .choices {
-    gap: 6px;
+    gap: 5px;
   }
   .setup .setupContent {
     padding-block: 8px 6px;
-    gap: 10px;
+    gap: 7px;
   }
   .setup .panelTitle {
     min-height: 42px;
@@ -1256,11 +1332,187 @@ dialog::backdrop {
     margin-block: 3px;
   }
   .setup .tabs {
-    padding: 1px;
+    padding: 0;
     min-height: 36px;
   }
   .setup .choices .btn {
     margin-bottom: 4px;
+  }
+}
+@media (min-width: 480px) and (max-height: 440px), (max-width: 780px) and (max-height: 880px) and (orientation: portrait) {
+  .setup .roomFields {
+    display: grid;
+    grid-template-columns: 0.88fr 1.12fr;
+    gap: 6px;
+  }
+  .setup form.setupContent label {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    font-size: 14px;
+    gap: 8px;
+  }
+  .setup form.setupContent label input {
+    margin: 0;
+    flex: 1;
+  }
+  .setup form.setupContent p {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .setup form.setupContent input,
+  .setup .roomFields input {
+    min-height: 38px;
+    padding: 5px;
+  }
+  .setup .roomFields input::placeholder {
+    font-size: 14px;
+  }
+}
+@media (min-width: 480px) and (max-width: 609px) and (max-height: 530px) {
+  .setup.panel.wide {
+    width: 96vw;
+  }
+  .setup .setupContent {
+    grid-template-columns: 1.1fr 1fr;
+    padding-inline: 10px;
+    gap: 10px;
+  }
+  .setup .mapGrid button,
+  .setup .rule,
+  .setup .trait {
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .setup .mapGrid .preview {
+    aspect-ratio: 1.48;
+  }
+  .setup .rule {
+    padding: 6px 8px;
+  }
+  .setup .choice,
+  .setup .heroes {
+    gap: 6px;
+  }
+  .setup .tabs button {
+    font-size: 14px;
+  }
+}
+@media (min-width: 480px) and (max-height: 345px) {
+  .setup .setupContent {
+    padding-block: 6px 5px;
+  }
+  .setup .choices {
+    gap: 4px;
+  }
+  .setup .choices .heroes {
+    max-width: 246px;
+    margin-block: 3px 1px;
+  }
+  .setup .tabs {
+    min-height: 34px;
+  }
+  .setup .choices .btn {
+    min-height: 37px;
+    margin-bottom: 3px;
+  }
+  .setup form.setupContent input,
+  .setup .roomFields input {
+    min-height: 36px;
+    padding-block: 3px;
+  }
+  .setup .roomFields input::placeholder {
+    font-size: 13px;
+  }
+}
+@media (min-width: 480px) and (max-width: 549px) and (max-height: 530px) {
+  .setup .setupContent {
+    padding-inline: 8px;
+    gap: 8px;
+  }
+  .setup .mapPicker h3 > svg {
+    display: none;
+  }
+  .setup .mapPicker h3 {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .setup .mapPicker h3 button {
+    font-size: 12px;
+    padding-inline: 6px;
+  }
+  .setup .mapGrid {
+    column-gap: 4px;
+  }
+  .setup .mapGrid button {
+    padding-inline: 0;
+  }
+  .setup .trait {
+    padding-inline: 4px;
+    gap: 2px;
+  }
+  .setup .trait b {
+    margin-right: 2px;
+  }
+  .setup .heroes {
+    gap: 4px;
+  }
+}
+@media (min-width: 480px) and (max-height: 305px), (max-height: 540px) and (orientation: portrait) {
+  .setup .panelTitle {
+    min-height: 36px;
+    padding-block: 2px;
+  }
+  .setup .panelTitle > .bubble {
+    --d: 32px;
+  }
+  .setup .setupContent {
+    padding-block: 3px 5px;
+    row-gap: 3px;
+  }
+  .setup .mapGrid {
+    margin-block: 5px;
+    row-gap: 6px;
+  }
+  .setup .mapGrid button {
+    padding-block: 1px 2px;
+  }
+  .setup .rule {
+    line-height: 1.3;
+    padding-block: 3px;
+  }
+  .setup .choices {
+    gap: 2px;
+  }
+  .setup .choices > h3 {
+    display: none;
+  }
+  .setup .tabs,
+  .setup .roomFields input {
+    min-height: 32px;
+    padding-block: 0;
+  }
+  .setup .choices .btn {
+    min-height: 36px;
+    margin-bottom: 2px;
+    padding-block: 3px;
+  }
+}
+@media (min-width: 480px) and (max-height: 305px) {
+  .setup,
+  .panel.invite {
+    max-height: calc(100dvh - max(6px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+  }
+}
+@media (max-width: 479px) and (max-height: 540px) {
+  .setup .heroes {
+    position: static;
+  }
+  .setup .demoLine {
+    inset: 4px 0 auto;
+    margin-inline: auto;
+    width: 156px;
+    text-align: center;
   }
 }
 @media (max-height: 815px) and (orientation: portrait) {
@@ -1316,12 +1568,6 @@ dialog::backdrop {
   top: 9px;
   --d: 39px;
 }
-.peer b {
-  min-width: 0;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-}
 .peer > svg {
   flex: none;
 }
@@ -1345,12 +1591,12 @@ dialog::backdrop {
 }
 .recent {
   text-align: left;
-  max-height: min(34dvh, 320px);
+  max-height: clamp(120px, 100dvh - 370px, 360px);
   overflow: auto;
   padding: 0 5px;
 }
 .recent .row {
-  padding: 9px 3px;
+  padding: 8px 3px;
   gap: 10px;
   border-bottom: 1px solid #badeef;
 }
@@ -1361,27 +1607,64 @@ dialog::backdrop {
 .recent strong {
   margin-left: auto;
   text-align: right;
+  white-space: nowrap;
 }
 .recent h4 {
+  margin: 0 0 4px;
   font-size: 16px;
 }
 .recent .first {
   color: #de8106;
 }
-.recent p {
+.recent p,
+.recent small {
   font-size: 13px;
   color: #486988;
 }
-@media (max-width: 365px) {
+@media (max-width: 365px), (min-width: 550px) and (max-height: 550px) {
   .recent .face {
     width: 28px;
   }
   .recent .row {
     font-size: 14px;
+    padding-block: 7px;
     gap: 5px;
   }
-  .recent p {
-    font-size: 11px;
+  .recent p,
+  .recent small {
+    font-size: 12px;
+  }
+}
+@media (min-width: 550px) and (max-height: 550px) {
+  .panel.passport {
+    width: min(660px, 96vw);
+  }
+  .passport .panelTitle {
+    min-height: 48px;
+    padding-block: 4px;
+  }
+  .passport .profile {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    padding: 12px;
+    gap: 8px 14px;
+  }
+  .profile > .face {
+    width: 58px;
+  }
+  .profile h3 {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+  .profile .stat {
+    font-size: 14px;
+  }
+  .profile > .recent,
+  .profile > p {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    max-height: calc(100dvh - 120px);
   }
 }
 
@@ -1518,7 +1801,7 @@ dialog::backdrop {
 }
 .bookTotal {
   justify-content: space-between;
-  padding: 4px;
+  padding-inline: 4px;
 }
 .bookTotal span {
   font-size: 14px;
@@ -1544,6 +1827,15 @@ dialog::backdrop {
 .objective small {
   white-space: nowrap;
   color: #577799;
+}
+.objective .playedCards {
+  display: block;
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.playedCards span {
+  display: inline-block;
 }
 .objective.done small {
   color: #9d4b00;
@@ -1607,6 +1899,13 @@ dialog::backdrop {
 .chat form button {
   flex: none;
 }
+.chat .catchUp {
+  background: #096fd2;
+  color: #fff;
+  font-size: 14px;
+  border-radius: 20px;
+  padding-inline: 6px;
+}
 .chat form [aria-expanded='true'] {
   background: #fff2bf;
   color: #b86000;
@@ -1624,10 +1923,37 @@ dialog::backdrop {
     font-size: 12px;
   }
 }
-@media (min-width: 578px) and (max-height: 540px) {
-  .panel.album {
-    width: min(670px, 96vw);
+@media (min-aspect-ratio: 1/1) and (max-height: 440px) {
+  .lobbyPanel:has(.roomList) .panelTitle {
+    min-height: 50px;
+    padding-block: 4px;
   }
+  .lobbyPanel:has(.roomList) .pad {
+    padding-block: 8px;
+    gap: 6px;
+  }
+  .roomList {
+    max-height: calc(100dvh - var(--top) - var(--bottom) - 148px);
+  }
+  .roomLine {
+    padding-block: 5px;
+  }
+  .roomLine > div {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 10px;
+  }
+  .roomLine p:nth-child(n + 3) {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .panel.album .pad {
+    padding-block: 10px;
+  }
+}
+@media (max-height: 540px) {
   .panel.album .panelTitle {
     min-height: 42px;
     padding: 3px 46px;
@@ -1636,14 +1962,47 @@ dialog::backdrop {
     --d: 34px;
   }
   .panel.album .pad {
-    padding: 12px 16px;
-    gap: 9px;
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .panel.album .btn {
+    min-height: 36px;
+    font-size: 16px;
+    padding: 5px;
+    margin-bottom: 2px;
+  }
+}
+@media (max-width: 479px) and (max-height: 540px), (max-height: 355px) {
+  .album .challenges {
+    row-gap: 5px;
+  }
+  .album .stamp {
+    height: 82px;
+  }
+  .panel.album .objective {
+    padding: 3px 4px;
+    gap: 4px;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .album .rule,
+  .album p {
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .album .rule {
+    padding: 5px 8px;
+  }
+}
+@media (min-width: 480px) and (max-height: 540px), (min-width: 420px) and (max-height: 355px) {
+  .panel.album {
+    width: min(670px, 96vw);
   }
   .challenges.stack {
     display: grid;
-    grid-template-columns: 0.92fr 1fr;
+    grid-template-columns: 0.82fr 1fr;
     align-items: center;
-    gap: 6px 14px;
+    gap: 5px 10px;
   }
   .challenges .stamp {
     grid-row: 1/4;
@@ -1667,11 +2026,6 @@ dialog::backdrop {
   }
   .challenges .rule:last-child {
     grid-column: 1/3;
-  }
-  .panel.album .btn {
-    min-height: 36px;
-    font-size: 16px;
-    padding: 5px;
   }
   .challenges .stamp h3 {
     font-size: 20px;
@@ -1700,8 +2054,41 @@ dialog::backdrop {
     right: 6px;
   }
 }
+@media (min-width: 420px) and (max-height: 355px) {
+  .panel.album {
+    max-height: calc(100dvh - max(6px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+  }
+  .panel.album .pad {
+    padding-block: 4px;
+  }
+  /* 把选岛按钮放到左栏，不让长挑战挤走操作。 */
+  .panel.album .pickIsland {
+    display: grid;
+    grid-template-columns: 0.82fr 1fr;
+    align-items: center;
+    gap: 4px 10px;
+  }
+  .pickIsland .challenges.stack {
+    display: contents;
+  }
+  .pickIsland .challenges .stamp {
+    grid-row: 1/3;
+  }
+  .pickIsland .challenges .rule {
+    grid-row: 3/5;
+  }
+  .pickIsland > .btn {
+    grid-area: 5 / 1;
+  }
+}
 
 @media (max-width: 780px), (max-height: 540px) {
+  .paused .pauseLeave {
+    flex-direction: row;
+  }
+  .pauseLeave > button {
+    flex: 1;
+  }
   .lobbyPanel:has(.waiting) .panelTitle {
     padding: 6px 12px 6px 60px;
     flex-wrap: nowrap;
@@ -1736,6 +2123,22 @@ dialog::backdrop {
   }
 }
 @media (max-width: 460px) {
+  .roomLine {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr);
+    gap: 2px 8px;
+    padding-inline: 0;
+  }
+  .roomLine > div {
+    grid-area: 1 / 2 / span 3;
+  }
+  .roomLine span:not(.preview) {
+    margin-inline: auto;
+  }
+  .roomLine > b {
+    font-size: 13px;
+    text-align: center;
+  }
   .waiting.pad {
     padding: 12px 14px 16px;
   }
@@ -1768,7 +2171,7 @@ dialog::backdrop {
     font-size: 13px;
   }
 }
-@media (min-width: 578px) and (max-height: 540px) {
+@media (min-width: 480px) and (max-height: 540px) {
   .lobby {
     padding: max(6px, env(safe-area-inset-top)) 0 max(14px, env(safe-area-inset-bottom));
   }
@@ -1792,8 +2195,13 @@ dialog::backdrop {
     grid-template-columns: 1fr 1.07fr;
     gap: 15px;
   }
+}
+@media (max-height: 540px), (max-width: 740px) and (max-height: 780px) {
   .waiting .stack {
     gap: 8px;
+  }
+  .paused .stack > p {
+    font-size: 13px;
   }
   .waiting .stack > h3 {
     display: none;
@@ -1845,8 +2253,8 @@ dialog::backdrop {
   }
   .waiting .messages {
     height: 0;
-    flex: 1;
-    min-height: 56px;
+    flex: 1 1 0px;
+    min-height: 52px;
     font-size: 13px;
     padding: 5px 9px;
   }
@@ -1856,7 +2264,7 @@ dialog::backdrop {
   .waiting .quickChat .soft {
     min-height: 28px;
     font-size: 13px;
-    padding: 3px;
+    padding: 3px 0;
   }
   .waiting .chat form {
     --d: 36px;
@@ -1882,7 +2290,241 @@ dialog::backdrop {
     font-size: 13px;
   }
 }
+/* 窄横屏里房主多一个管理按钮，给十二字昵称留出两行，保持按钮大小。 */
+@media (min-width: 480px) and (max-width: 580px) and (max-height: 540px) {
+  .chat .peer {
+    gap: 3px;
+  }
+  .chat .peer > svg {
+    width: 15px;
+    height: 15px;
+  }
+}
+/* 单栏时把剩余高度分给聊天记录，展开快捷消息后输入框与准备按钮仍留在屏内。 */
+@media (max-width: 479px) and (max-height: 540px),
+       (max-width: 740px) and (min-height: 541px) and (max-height: 920px) {
+  .lobby:has(.waiting) {
+    --top: max(6px, env(safe-area-inset-top));
+    --bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .lobbyPanel:has(.waiting) {
+    display: flex;
+    flex-direction: column;
+    min-height: calc(100dvh - var(--top) - var(--bottom) - 8px);
+  }
+  .lobbyPanel:has(.waiting) .panelTitle {
+    min-height: 48px;
+    padding-block: 3px;
+  }
+  .lobbyPanel .waiting {
+    flex: 1;
+    grid-template-rows: auto 1fr;
+    gap: 6px;
+    padding: 8px 12px 12px;
+  }
+  .waiting .btn {
+    min-height: 44px;
+  }
+  .waiting .chat {
+    min-height: 0;
+  }
+  .waiting .messages {
+    flex: 1 1 0px;
+    min-height: 40px;
+  }
+  .waiting .chat form {
+    --d: 40px;
+  }
+  .waiting .chat input {
+    min-height: 40px;
+  }
+  .waiting .chat:has(.quickChat) .peers {
+    max-height: max(70px, 100dvh - 524px);
+    overflow: auto;
+  }
+  .waiting .chat:has(.quickChat) .messages {
+    min-height: 28px;
+  }
+}
+@media (min-width: 480px) and (max-height: 405px) {
+  .waiting .chat:has(.quickChat) .peers {
+    max-height: 70px;
+    overflow: auto;
+  }
+}
+@media (min-width: 480px) and (max-height: 355px) {
+  .lobbyPanel:has(.waiting) .panelTitle {
+    padding-block: 2px;
+  }
+  .lobbyPanel .waiting {
+    padding: 8px 11px;
+    gap: 11px;
+  }
+  .waiting .stack {
+    gap: 6px;
+  }
+  .waiting .roomMap {
+    min-height: 59px;
+    padding-block: 4px;
+  }
+  .waiting .chat {
+    min-height: 220px;
+  }
+  .waiting .peer {
+    min-height: 34px;
+  }
+  .waiting .messages {
+    min-height: 42px;
+    padding-block: 3px;
+    line-height: 1.35;
+  }
+  .invite .panelTitle {
+    min-height: 48px;
+    padding-block: 3px;
+  }
+  .invite .pad {
+    padding-block: 9px;
+    gap: 7px;
+  }
+  .invite .btn,
+  .invite input {
+    min-height: 40px;
+    padding-block: 4px;
+  }
+}
 
+@media (min-width: 480px) and (max-width: 549px) and (max-height: 540px),
+       (min-width: 420px) and (max-width: 479px) and (max-height: 419px) {
+  .lobbyPanel .waiting {
+    grid-template-columns: 1fr 1.17fr;
+    padding-inline: 8px;
+    gap: 8px;
+  }
+  .waiting .roomMap {
+    padding-inline: 6px;
+  }
+  .waiting .heroes {
+    gap: 4px;
+  }
+  .waiting .trait {
+    font-size: 12px;
+    padding-inline: 4px;
+  }
+  .chat .peer {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .chat .peer .face {
+    width: 24px;
+  }
+  .chat .peer > svg {
+    width: 14px;
+  }
+  .chat .quickChat .soft {
+    font-size: 12px;
+  }
+}
+/* 矮横屏也把聊天放在右边，给完整昵称和管理按钮留出空间。 */
+@media (min-width: 420px) and (max-width: 479px) and (max-height: 419px) {
+  .lobby:has(.waiting) {
+    --top: max(4px, env(safe-area-inset-top));
+    --bottom: max(4px, env(safe-area-inset-bottom));
+  }
+  .lobbyPanel:has(.waiting) {
+    width: 98vw;
+  }
+  .lobbyPanel .waiting {
+    grid-template-rows: auto;
+    padding-inline: 6px;
+  }
+  .waiting .roomMap .planBtn {
+    padding-inline: 5px;
+  }
+  .waiting .roomMap:has(.bubble) .planBtn {
+    right: 42px;
+  }
+  .waiting .roomMap h3 {
+    font-size: 15px;
+  }
+  .waiting .roomMap p {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .waiting .trait {
+    line-height: 1.3;
+    text-wrap: balance;
+    padding-block: 2px;
+  }
+  .waiting .peer {
+    position: relative;
+  }
+  .waiting .peer > svg[aria-label='已准备'] {
+    position: absolute;
+    left: 0;
+    bottom: 1px;
+    height: 14px;
+    background: white;
+    border-radius: 50%;
+    stroke-width: 3;
+  }
+  .waiting .you {
+    width: auto;
+  }
+  .waiting .chat .peers {
+    max-height: max(128px, 100dvh - 152px);
+    overflow: auto;
+  }
+  .waiting .chat:has(.quickChat) .peers {
+    max-height: max(66px, 100dvh - 214px);
+  }
+  .waiting .pauseLeave > button {
+    min-height: 37px;
+    padding-inline: 4px;
+    font-size: 14px;
+  }
+}
+@media (max-width: 479px) and (max-height: 540px), (min-width: 480px) and (max-height: 305px) {
+  .lobbyPanel:has(.waiting) .panelTitle {
+    padding-block: 2px;
+    min-height: 42px;
+  }
+  .lobbyPanel .waiting {
+    padding-block: 4px;
+  }
+  .waiting .roomMap {
+    min-height: 54px;
+    padding-block: 4px;
+  }
+  .waiting .chat,
+  .waiting .stack {
+    gap: 4px;
+  }
+  .waiting .btn {
+    min-height: 37px;
+    margin-bottom: 2px;
+  }
+  .waiting .tabs {
+    min-height: 32px;
+    padding-block: 0;
+  }
+  .waiting .chat {
+    min-height: 0;
+  }
+  .waiting .peer {
+    min-height: 32px;
+  }
+  .waiting .messages {
+    min-height: 34px;
+    padding-block: 1px;
+    line-height: 1.25;
+  }
+  .waiting .chat form {
+    --d: 36px;
+  }
+  .waiting .chat input {
+    min-height: 36px;
+  }
+}
 .practiceEntry {
   background: linear-gradient(130deg, #fffbea, #ffefaa);
   border: 2px solid #ffcf4c;

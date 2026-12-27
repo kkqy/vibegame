@@ -87,7 +87,7 @@ export const maps = [
 
 export const cards = {
   steer: { name: '遥控骰子', desc: '指定本次前进的步数', price: 300, color: '#287bee', target: 'step' },
-  boost: { name: '火箭背包', desc: '这回合掷两颗骰子', price: 200, color: '#fc6b33', target: '' },
+  boost: { name: '火箭背包', desc: '用卡时掷两颗骰子', price: 200, color: '#fc6b33', target: '' },
   build: { name: '建造锤', desc: '免费升级自己的一处房产', price: 400, color: '#14ae73', target: 'home' },
   shield: { name: '免租盾', desc: '免掉下一笔租金，可叠加', price: 350, color: '#3488ec', target: '' },
   stop: {
@@ -105,7 +105,7 @@ export const cards = {
     target: 'rival',
   },
   break: { name: '拆迁炮', desc: '将对手的一处房产降低一级', price: 320, color: '#dc4e6a', target: 'enemy' },
-  back: { name: '回头箭', desc: '本回合倒退行走，不领起点奖励', price: 140, color: '#1887aa', target: '' },
+  back: { name: '回头箭', desc: '用卡时倒退，不领起点奖励', price: 140, color: '#1887aa', target: '' },
   magnet: { name: '金币磁铁', desc: '向每位对手收取最多 150 金币', price: 300, color: '#e69216', target: '' },
   mine: {
     name: '弹跳地雷',
@@ -219,7 +219,6 @@ export const boards: Tile[][] = routes.map(({ start, path, blocks, streets }, m)
 })
 export const rounds = [12, 24, 40]
 export type Settings = { map: number; rounds: number; bots: number; hero: number; difficulty?: number }
-export type User = { id: number; name: string; wins: number; games: number }
 export type Result = {
   hero: number
   map: number

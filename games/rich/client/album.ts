@@ -9,6 +9,12 @@ export function medals(): boolean[][] {
 }
 export function recordMedals(g: Game) {
   const album = medals()
-  album[g.map] = progress(g.map, g).map((goal, i) => goal.met || album[g.map][i])
+  const collected: number[] = []
+  for (const [i, goal] of progress(g.map, g).entries()) {
+    if (!goal.met || album[g.map][i]) continue
+    album[g.map][i] = true
+    collected.push(i)
+  }
   writeSave('medals', album)
+  return collected
 }

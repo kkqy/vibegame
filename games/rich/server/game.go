@@ -89,12 +89,13 @@ type played struct {
 	Target int    `json:"target"`
 }
 type event struct {
-	Text      string  `json:"text"`
-	Actor     int     `json:"actor"`
-	Kind      string  `json:"kind"`
-	Seq       int     `json:"seq"`
-	Recipient *int    `json:"recipient,omitzero"`
-	Played    *played `json:"played,omitzero"`
+	Text       string  `json:"text"`
+	PublicText string  `json:"publicText,omitempty"`
+	Actor      int     `json:"actor"`
+	Kind       string  `json:"kind"`
+	Seq        int     `json:"seq"`
+	Recipient  *int    `json:"recipient,omitzero"`
+	Played     *played `json:"played,omitzero"`
 }
 type game struct {
 	Map        int            `json:"map"`
@@ -206,10 +207,12 @@ func (g *game) cost(i int) int {
 	}
 	return int(math.Round(price))
 }
-func (g *game) value(i int) int {
-	return int(math.Round(float64(g.board[i].Price) * (1 + float64(g.Lots[i].Level-1)*.6)))
+func (t tile) value(level int) int {
+	return int(math.Round(float64(t.Price) * (1 + float64(level-1)*.6)))
 }
-func (g *game) resale(i int) int { return int(math.Round(float64(g.value(i)) * .6)) }
+func (g *game) resale(i int) int {
+	return int(math.Round(float64(g.board[i].value(g.Lots[i].Level)) * .6))
+}
 func (g *game) price(z int) int {
 	h := g.Market[z]
 	return h[len(h)-1]
@@ -223,7 +226,7 @@ func (g *game) assets(s int) int {
 	}
 	for i, l := range g.Lots {
 		if l.Owner == s {
-			amount += g.value(i)
+			amount += g.board[i].value(l.Level)
 		}
 	}
 	return amount
@@ -325,6 +328,7 @@ func (g *game) draw(n int) {
 	}
 	if len(names) > 0 {
 		g.note("card", "%s 获得 %s", p.Name, strings.Join(names, "、"))
+		g.Events[0].PublicText = fmt.Sprintf("%s 获得 %d 张卡片", p.Name, len(names))
 	} else {
 		p.Cash += 200
 		g.note("coin", "背包已满，折换 200 金币")
@@ -371,7 +375,10 @@ func (g *game) pay(sum, recipient int) {
 		to.Cash += paid
 		p.Report.Paid += paid
 		to.Report.Collected += paid
-		g.note("pay", "%s 向 %s 支付租金 %d", p.Name, to.Name, paid)
+		g.note("pay", "%s · %s 向 %s 支付租金 %d", g.board[p.Pos].Name, p.Name, to.Name, paid)
+		if paid < sum {
+			g.Events[0].Text += fmt.Sprintf("（应付 %d）", sum)
+		}
 		g.Events[0].Recipient = new(recipient)
 	} else {
 		g.note("pay", "%s 支出 %d", p.Name, paid)

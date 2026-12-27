@@ -34,27 +34,35 @@ func (a *action) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+func (g *game) trapSites(minSteps int) []int {
+	var sites []int
+	steps := map[int]int{}
+	for _, path := range g.paths(6, false, true) {
+		for n, i := range path {
+			if g.Traps[i] != "" {
+				continue
+			}
+			if prev, seen := steps[i]; !seen {
+				sites = append(sites, i)
+				steps[i] = n + 1
+			} else {
+				steps[i] = min(prev, n+1)
+			}
+		}
+	}
+	// 岔路汇合时，按到达同一格的最少步数判断距离。
+	sites = slices.DeleteFunc(sites, func(i int) bool { return steps[i] < minSteps })
+	slices.SortStableFunc(sites, func(a, b int) int { return steps[a] - steps[b] })
+	return sites
+}
+
 func (g *game) targets(key string) []int {
 	var options []int
 	switch catalog.Cards[key].Target {
 	case "step":
 		return []int{1, 2, 3, 4, 5, 6}
 	case "tile":
-		steps := map[int]int{}
-		for _, path := range g.paths(6, false, true) {
-			for n, i := range path {
-				if g.Traps[i] != "" {
-					continue
-				}
-				if prev, seen := steps[i]; !seen {
-					options = append(options, i)
-					steps[i] = n + 1
-				} else {
-					steps[i] = min(prev, n+1)
-				}
-			}
-		}
-		slices.SortStableFunc(options, func(a, b int) int { return steps[a] - steps[b] })
+		return g.trapSites(1)
 	case "rival":
 		for i, p := range g.Players {
 			if i != g.Turn && !p.Out {
@@ -116,14 +124,26 @@ func (g *game) playCard(index, target int) bool {
 	case "swap":
 		q := &g.Players[target]
 		p.Pos, q.Pos = q.Pos, p.Pos
+		if p.Pos == q.Pos {
+			g.Events[0].Text += "，与" + q.Name + "同格，位置不变"
+		} else {
+			g.Events[0].Text += "，移至" + g.board[p.Pos].Name + "，" + q.Name + "移至" + g.board[q.Pos].Name
+		}
 	case "magnet":
+		before := p.Cash
+		var details []string
 		for i := range g.Players {
 			q := &g.Players[i]
-			if q != p && !q.Out {
+			if q != p && !q.Out && q.Cash > 0 {
 				amount := min(150, q.Cash)
 				q.Cash -= amount
 				p.Cash += amount
+				details = append(details, fmt.Sprintf("%s %d", q.Name, amount))
 			}
+		}
+		g.Events[0].Text += fmt.Sprintf("，收到 %d 金币", p.Cash-before)
+		if len(details) > 0 {
+			g.Events[0].Text += "（" + strings.Join(details, "、") + "）"
 		}
 	}
 	return true
@@ -164,6 +184,10 @@ func (g *game) visit(i int) {
 		rewards = append(rewards, fmt.Sprintf("%s %d 股", catalog.Streets[g.Map][zone], v.Shares))
 	}
 	g.note(kind, "%s 选择了%s，获得 %s", p.Name, v.Name, strings.Join(rewards, " · "))
+	if n := len(v.Cards); n > 0 {
+		public := append([]string{fmt.Sprintf("%d 张卡片", n)}, rewards[n:]...)
+		g.Events[0].PublicText = p.Name + " 获得 " + strings.Join(public, " · ")
+	}
 }
 
 // 每次只接受当前阶段允许的指令，成功才推进操作序号。
@@ -243,7 +267,8 @@ func (g *game) act(a action) bool {
 			card := catalog.Cards[g.Sale[i]]
 			p.Cash -= card.Price
 			p.Hand = append(p.Hand, g.Sale[i])
-			g.note("card", "%s 买了%s", p.Name, card.Name)
+			g.note("card", "%s 买了%s，支付 %d，剩余 %d 金币", p.Name, card.Name, card.Price, p.Cash)
+			g.Events[0].PublicText = p.Name + " 买了 1 张卡片"
 		} else if a.Type == "pass" {
 			g.note("normal", "%s 离开道具店", p.Name)
 		} else {

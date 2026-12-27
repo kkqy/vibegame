@@ -1,5 +1,5 @@
 import { readSave, writeSave, saveKey, player, returnToLobby } from '#platform/session'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { ArrowLeft, BookOpen, ChevronRight, ChevronsRight, Settings as Gear, Volume2, VolumeX, Play } from 'lucide-react'
 import {
@@ -13,11 +13,12 @@ import {
   type Game,
   type Action,
 } from '../shared/game.ts'
-import { maps, type User, type Settings } from '../shared/world.ts'
+import { maps, type Settings } from '../shared/world.ts'
 import { recordMedals } from './album.ts'
+import { playback, type Playback } from './timing.ts'
 import { sound, soundtrack, volume, prefs } from './audio.ts'
-import { Art, Avatar, Modal, Guide, Options, Preview, Setup, levels } from './ui.tsx'
-import { Account, Chat, Lobby, Waiting, useOnline } from './multiplayer.tsx'
+import { Art, Avatar, DialogDeadline, Modal, Guide, Options, Preview, Setup, levels } from './ui.tsx'
+import { Account, Chat, Lobby, Waiting, pausedStep, useOnline } from './multiplayer.tsx'
 import './style.css'
 const Match = lazy(() => import('./Match.tsx'))
 const Practice = lazy(() => import('./Practice.tsx'))
@@ -27,6 +28,7 @@ type Popup =
 const query = new URLSearchParams(location.search)
 const invitation = query.get('room')
 const shortcut = query.get('mode')
+const speeds = ['1', '2', '3', 'bot']
 const settings = (online = false): Settings => ({
   map: 0,
   rounds: 24,
@@ -50,18 +52,22 @@ function resumeTurn(g: Game) {
 function App() {
   const [view, go] = useState<View>('home')
   const [popup, show] = useState<Popup>('')
-  const [user, setUser] = useState<User>({ id: player.id, name: player.name, ...player.profile as Pick<User, 'wins' | 'games'> })
   const [saved, save] = useState<Game | null>(() => readSave<Game>('solo'))
+  const [newMedals, setNewMedals] = useState<number[]>([])
   const resume = saved?.phase === 'over' ? null : saved
   const [fast, setFast] = useState(localStorage.getItem(saveKey('graphics')) === 'fast')
   const [mute, setMute] = useState(!!prefs.muted)
-  const [speed, setSpeed] = useState(Number(localStorage.getItem(saveKey('speed')) || 1))
-  const online = useOnline(user, setUser, () => {
+  const [speedMode, setSpeedMode] = useState(localStorage.getItem(saveKey('speed')) || '1')
+  const online = useOnline(() => {
     show('')
     go('online')
   })
   const room = online.room
+  const unfinished = online.rooms.filter((r) => r.playing).length
   const game = view === 'single' ? saved : view === 'online' ? room?.game : null
+  const fastBots = speedMode === 'bot'
+  const speed = fastBots ? (game?.players[game.turn].bot ? 2 : 1) : Number(speedMode)
+  const deadline = view === 'online' && room && game?.players[game.turn].id === player.id ? room.deadline : 0
   const hero = settings().hero
   function close() {
     show('')
@@ -69,7 +75,7 @@ function App() {
     setMute(!!prefs.muted)
   }
   function saveSolo(g: Game) {
-    if (g.phase === 'over') recordMedals(g)
+    if (g.phase === 'over') setNewMedals(recordMedals(g))
     writeSave('solo', g.phase === 'over' ? null : g)
     save(g)
   }
@@ -88,7 +94,7 @@ function App() {
       online.send({ op: 'create', settings: s, name, password }, close)
       return
     }
-    const seat = { id: 0, name: user.name, hero: s.hero }
+    const seat = { id: 0, name: player.name, hero: s.hero }
     localStorage.setItem(saveKey('solo-settings'), JSON.stringify(s))
     saveSolo(createGame(s.map, s.rounds, [seat, ...bots([seat], s.bots)], s.difficulty))
     go('single')
@@ -118,12 +124,22 @@ function App() {
   useEffect(() => {
     soundtrack(game?.map)
   }, [game?.map])
+  const clock = useRef<Playback | undefined>(undefined)
   useEffect(() => {
-    if (view !== 'single' || !saved || popup || saved.phase === 'over') return
-    const auto = saved.players[saved.turn].bot || ['move', 'next'].includes(saved.phase)
-    if (!auto) return
+    clock.current = undefined
+  }, [saved, view])
+  useEffect(() => {
+    if (view !== 'single' || !saved || saved.phase === 'over') return
+    const playing = saved.phase === 'move' || saved.phase === 'next'
+    if (popup) {
+      // 窗口打开时棋盘仍在播放，关闭后只等剩余动画。电脑思考仍从关闭窗口时算起。
+      if (!playing) clock.current = undefined
+      return
+    }
+    if (!playing && !saved.players[saved.turn].bot) return
     const delay = saved.phase === 'move' ? moveDuration(saved) : saved.phase === 'next' ? 1150 : 730
-    const timer = setTimeout(() => solo(), delay / speed)
+    clock.current = playback(performance.now(), speed, clock.current)
+    const timer = setTimeout(() => solo(), (delay - clock.current.elapsed) / speed)
     return () => clearTimeout(timer)
   }, [saved, view, popup, speed])
   function single() {
@@ -137,7 +153,8 @@ function App() {
   const abandon = <button className="soft" onClick={() => show('abandon')}>放弃席位</button>
   const popups = {
     '': null,
-    account: <Account close={close} user={user} hero={hero} />,
+    // 保留席位的对局可能由好友继续。它从列表消失时，已打开的通行证也要更新。
+    account: <Account key={unfinished} close={close} hero={hero} />,
     guide: <Guide close={close} practice={view === 'home' ? () => show('practice') : undefined} />,
     practice: (
       <Suspense
@@ -154,6 +171,7 @@ function App() {
     options: (
       <Options
         close={close}
+        guide={game ? () => show('guide') : undefined}
         fast={fast}
         onQuality={(fast) => {
           setFast(fast)
@@ -236,7 +254,7 @@ function App() {
     ),
   }
   return (
-    <>
+    <DialogDeadline value={deadline}>
       {view === 'home' && popup !== 'practice' && (
         <main className="home">
           <picture className="cover">
@@ -267,7 +285,7 @@ function App() {
             <button className="bubble" aria-label="返回游戏大厅" onClick={returnToLobby}><ArrowLeft /></button>
             <button className="profileBtn" onClick={() => show('account')}>
               <Avatar hero={hero} />
-              <span>{user.name}</span>
+              <span>{player.name}</span>
               <ChevronRight />
             </button>
             <button
@@ -303,18 +321,29 @@ function App() {
                 </span>
                 <ChevronsRight />
               </button>
-              <button className="menuBtn blue" aria-label="联机游戏" onClick={() => go('online')}>
+              <button
+                className="menuBtn blue"
+                aria-label="联机游戏"
+                aria-describedby={unfinished ? 'online-progress' : undefined}
+                onClick={() => go('online')}
+              >
                 <Art i={11} />
                 <span>
                   联机游戏
-                  {online.rooms.some((r) => r.playing) && <small>返回未完对局</small>}
+                  {unfinished > 0 && <small id="online-progress">{unfinished} 局可继续</small>}
                 </span>
                 <ChevronsRight />
               </button>
-              <button className="help" onClick={() => show('guide')}>
-                <BookOpen />
-                玩法指南
-              </button>
+              <div className="learn">
+                <button className="help" onClick={() => show('practice')}>
+                  <Play fill="currentColor" />
+                  上手练习
+                </button>
+                <button className="help" onClick={() => show('guide')}>
+                  <BookOpen />
+                  玩法指南
+                </button>
+              </div>
             </nav>
           </div>
         </main>
@@ -336,18 +365,24 @@ function App() {
           <div className="panel lobbyPanel">
             <header className="panelTitle"><h1>对局已暂停</h1></header>
             {online.status && <span role="alert">{online.status}</span>}
-            <div className="waiting pad">
+            <div className="waiting pad paused">
               <section className="stack">
                 <div className="roomMap">
                   <Preview map={game.map} />
                   <div>
                     <h3>{maps[game.map].name}</h3>
                     <p>#{room.id} · 第 {game.round} / {game.limit} 回合</p>
+                    <p>{pausedStep(game.map, {
+                      ...game.players[game.turn],
+                      phase: game.phase,
+                      remaining: game.remaining,
+                      level: game.lots[game.players[game.turn].pos].level,
+                    })}</p>
                   </div>
                 </div>
                 <p>{room.members.every((m) => m.online)
                   ? '大家都已到席，可以继续游戏了。'
-                  : '可以等好友回来。现在继续，离线玩家将由电脑暂时代管。'}</p>
+                  : '现在继续，电脑会暂时代管离线玩家。'}</p>
                 <button
                   className="btn blue"
                   disabled={online.busy || !!online.status}
@@ -355,8 +390,10 @@ function App() {
                 >
                   继续游戏
                 </button>
-                {saveAndLeave}
-                {abandon}
+                <div className="stack pauseLeave">
+                  {saveAndLeave}
+                  {abandon}
+                </div>
               </section>
               <Chat online={online} />
             </div>
@@ -375,15 +412,17 @@ function App() {
           <Match
             key={view + game.map}
             game={game}
+            newMedals={view === 'single' ? newMedals : []}
             fast={fast}
             finishSolo={finishSolo}
             online={view === 'online' ? online : undefined}
-            me={view === 'single' ? 0 : user.id}
+            me={view === 'single' ? 0 : player.id}
             speed={view === 'single' ? speed : 1}
+            fastBots={fastBots}
             nextSpeed={() => {
-              const n = speed === 1 ? 2 : speed === 2 ? 3 : 1
-              setSpeed(n)
-              localStorage.setItem(saveKey('speed'), String(n))
+              const next = speeds[(speeds.indexOf(speedMode) + 1) % speeds.length]
+              setSpeedMode(next)
+              localStorage.setItem(saveKey('speed'), next)
             }}
             exit={() => (game.phase === 'over' ? leave() : show('leave'))}
             open={show}
@@ -401,7 +440,7 @@ function App() {
         </Suspense>
       )}
       {popups[popup]}
-    </>
+    </DialogDeadline>
   )
 }
 createRoot(document.getElementById('root')!).render(<App />)

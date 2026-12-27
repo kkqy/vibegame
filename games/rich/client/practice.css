@@ -174,12 +174,16 @@
   .practiceCard > .face {
     display: none;
   }
+}
+/* 横屏的玩家栏在左边，沿用上面的横排按钮和镜头位置。 */
+@media (max-height: 550px) and (max-aspect-ratio: 999/1000) {
   .practiceCard .row {
     flex-direction: column;
     gap: 0;
   }
   .practice .safe {
-    inset: calc(var(--top) + 110px) 0 calc(var(--bottom) + 86px);
+    inset-inline: 0;
+    bottom: calc(var(--bottom) + 86px);
   }
 }
 

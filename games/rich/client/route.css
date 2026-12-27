@@ -51,6 +51,7 @@
   margin: 0;
   padding: 0;
   overflow: visible;
+  touch-action: none;
   font-size: clamp(12px, 3.1cqi, 17px);
 }
 .streetPlan b {
@@ -78,9 +79,11 @@
 .pips {
   display: flex;
   position: absolute;
-  bottom: 0;
+  bottom: -1px;
   z-index: 2;
   gap: 1px;
+  max-width: 100%;
+  pointer-events: none;
 }
 .routeKey,
 .routeKey span,
@@ -106,7 +109,8 @@
 }
 .pips i {
   width: 0.46em;
-  height: 0.46em;
+  height: auto;
+  aspect-ratio: 1;
 }
 .tileHint {
   background: #e4f4ff;
@@ -120,8 +124,16 @@
 .tileHint {
   gap: 6px;
 }
+.islandInfo .tileHint p,
+.islandInfo .routeHint {
+  word-break: keep-all;
+}
 .tileHint > div {
   flex: 1;
+  overflow-wrap: anywhere;
+}
+.atlas .risk {
+  white-space: nowrap;
 }
 .tileHint .soft.setPath {
   background: #ffe67e;
@@ -213,7 +225,8 @@
     font-size: 13px;
   }
 }
-@media (min-width: 550px) and (max-height: 550px) {
+/* 矮横屏按方向分栏。若继续上下排列，给说明和按钮留完空间后地图会缩到零。 */
+@media (min-aspect-ratio: 1/1) and (max-height: 550px) {
   .panel.atlas {
     width: min(740px, 97vw);
   }
@@ -233,7 +246,6 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
   }
   .atlasAside {
-    gap: 4px;
     align-content: center;
   }
   .routeKey span,
@@ -242,15 +254,60 @@
   .atlas .rule {
     font-size: 12px;
   }
+  .tileHint:has(.btn) p {
+    line-height: 1.35;
+  }
   .streetPlan {
     width: min(100%, (100dvh - 156px) * var(--ratio));
     height: auto;
     margin: auto;
   }
+  /* 横屏把说明和操作留在右侧，避免选中格子后还得向下滚动。 */
+  .atlas :is(.islandInfo, .targetPlan) {
+    display: grid;
+    grid-template-columns: minmax(0, 46fr) minmax(0, 54fr);
+    gap: 6px 12px;
+    padding: 4px 12px 6px;
+  }
+  :is(.islandInfo, .targetPlan) .atlasBody {
+    display: contents;
+  }
+  .targetPlan .streetPlan {
+    width: min(100%, (100dvh - 90px) * var(--ratio));
+    grid-area: 1 / 1 / 3 / 2;
+  }
+  .islandInfo .islandGoal {
+    grid-area: 1 / 1 / 2 / 2;
+    padding: 4px 7px;
+  }
+  .islandInfo .streetPlan {
+    grid-area: 2 / 1 / 4 / 2;
+  }
+  .targetPlan .atlasAside {
+    grid-column: 2;
+  }
+  .islandInfo .atlasAside {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .islandInfo .equal {
+    grid-area: 3 / 2 / 4 / 3;
+    align-self: end;
+    gap: 6px;
+  }
+  .islandInfo .equal button,
+  .targetPlan > button {
+    min-height: 38px;
+    padding: 4px;
+    margin: 0;
+    font-size: 14px;
+  }
 }
 .streetPlan .along b {
   outline: 2px solid #ffe63e;
   box-shadow: 0 0 6px #ffca2866;
+}
+.streetPlan .later b {
+  outline: 1px dashed #fff1a8;
 }
 .streetPlan button.eligible b {
   outline: 2px solid #d7fff1;
@@ -261,6 +318,10 @@
 }
 .streetPlan button.along:disabled {
   filter: none;
+}
+.streetPlan button[data-warp] b {
+  outline: 2px solid #8fffff;
+  box-shadow: 0 0 0 4px #5745b6, 0 0 10px 5px #98feff;
 }
 .streetPlan button[aria-pressed='true'] b {
   z-index: 1;
@@ -284,13 +345,15 @@
   font-size: 14px;
 }
 .trip b {
+  display: block;
   color: #085bab;
+  text-wrap: balance;
 }
 .trip small {
   display: block;
   font-size: 13px;
 }
-.trip .warning {
+.routeHint .warning {
   color: #b1461f;
 }
 .trip .soft {
@@ -330,11 +393,208 @@
       0 0 9px 3px #ffb658a6;
   }
   .atlasAside {
-    gap: 7px;
+    gap: 4px;
   }
   .tileHint .btn {
     font-size: 13px;
     min-height: 35px;
     padding: 5px 9px;
+  }
+}
+/* 开局前点起点时没有行程。保留行程这一行，连续点选时地图不会跟着移动。 */
+.openingPlan .atlasAside {
+  grid-template-rows: auto auto minmax(42px, auto);
+  gap: 6px;
+}
+.openingPlan .routeHint {
+  grid-row: 4;
+}
+@media (max-height: 550px), (max-width: 550px) and (max-height: 625px) {
+  .atlas .openingPlan {
+    gap: 4px;
+    padding-block: 6px;
+  }
+  .openingPlan .atlasBody {
+    gap: 4px;
+  }
+  .openingPlan .routeHint {
+    display: none;
+  }
+  .openingPlan .tileHint {
+    padding-block: 4px;
+    min-height: 50px;
+  }
+  .openingPlan .streetPlan {
+    width: min(100%, max(130px, 100dvh - 275px) * var(--ratio));
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 550px) {
+  .openingPlan .atlasBody {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .openingPlan .streetPlan {
+    width: min(100%, (100dvh - 132px) * var(--ratio));
+  }
+}
+/* 地点名和走法会换行，给右侧或下方的说明留足空间，避免连续点选时地图上下移动。 */
+@media (min-height: 551px) {
+  .islandInfo .atlasAside {
+    min-height: 194px;
+    align-content: center;
+  }
+}
+.islandInfo .tileHint p,
+.islandInfo .trip,
+.islandInfo .routeHint,
+.islandInfo .islandGoal {
+  line-height: 1.3;
+}
+@media (max-height: 690px), (min-width: 551px) and (max-height: 925px) {
+  .islandInfo .trip + .routeHint.tip {
+    display: none;
+  }
+}
+@media (max-aspect-ratio: 999/1000) and (max-width: 550px) and (max-height: 690px) {
+  .atlas :is(.islandInfo, .targetPlan),
+  :is(.islandInfo, .targetPlan) .atlasBody {
+    gap: 4px;
+  }
+  .atlas :is(.islandInfo, .targetPlan) {
+    padding-block: 6px 10px;
+  }
+  .islandInfo .islandGoal,
+  :is(.islandInfo, .targetPlan) .tileHint {
+    padding-block: 4px;
+    min-height: 0;
+  }
+  .islandInfo .equal button,
+  .targetPlan > button {
+    min-height: 38px;
+    margin: 0;
+  }
+  .islandInfo .atlasBody {
+    min-height: min(475px, 100dvh - 180px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .islandInfo .streetPlan {
+    width: min(100%, max(130px, 100dvh - 326px) * var(--ratio));
+    align-self: start;
+  }
+  .targetPlan .streetPlan {
+    width: min(100%, max(130px, 100dvh - 295px) * var(--ratio));
+  }
+  .targetPlan .atlasAside {
+    min-height: 140px;
+    align-content: center;
+  }
+  .islandInfo .atlasAside {
+    min-height: 0;
+  }
+}
+@media (max-width: 550px) and (min-height: 691px) {
+  .targetPlan .atlasAside {
+    min-height: 160px;
+    align-content: center;
+  }
+}
+@media (max-height: 310px), (max-width: 479px) and (max-height: 625px) {
+  .targetPlan .routeHint.tip {
+    display: none;
+  }
+}
+/* 小屏中，房主和租金独占一行，避免被详情和引导按钮挤成窄栏。 */
+@media (min-aspect-ratio: 1/1) and (max-height: 355px), (max-width: 390px) {
+  .islandInfo .tileHint {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    row-gap: 2px;
+    line-height: 1.25;
+    font-size: 14px;
+  }
+  .islandInfo .tileHint > div {
+    display: contents;
+  }
+  .islandInfo .tileHint small {
+    white-space: nowrap;
+  }
+  .islandInfo .tileHint p {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 479px) {
+  .atlas .islandInfo {
+    padding-inline: 6px;
+    column-gap: 8px;
+  }
+  .islandInfo .equal button svg {
+    display: none;
+  }
+  .islandInfo .tileHint {
+    padding: 4px;
+    column-gap: 4px;
+  }
+  .islandInfo .tileHint .soft,
+  .islandInfo .trip .soft {
+    padding-inline: 5px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .islandInfo .islandGoal button {
+    padding: 3px;
+    white-space: normal;
+    flex: 0 0 38px;
+    line-height: 1.2;
+  }
+}
+/* 连续滑动时，说明行数会随落点改变。固定地图可用的高度，不让格子在指尖下移动。 */
+@media (min-aspect-ratio: 1/1) and (max-height: 315px) {
+  .atlas .islandInfo {
+    min-height: calc(100dvh - 70px);
+    grid-template-rows: auto 1fr auto;
+    row-gap: 2px;
+    padding-block: 4px;
+  }
+  .islandInfo .tileHint {
+    row-gap: 0;
+    padding-block: 3px;
+  }
+}
+@media (max-aspect-ratio: 999/1000) and (max-width: 375px) and (max-height: 520px) {
+  .atlas .islandInfo {
+    padding-block: 4px;
+  }
+  .islandInfo .tileHint {
+    padding-block: 3px;
+    row-gap: 0;
+  }
+}
+@media (max-height: 315px), (max-width: 375px) and (max-height: 520px) {
+  .islandInfo .atlasAside {
+    gap: 2px;
+  }
+  .islandInfo .trip {
+    gap: 3px;
+  }
+  .islandInfo .tileHint,
+  .islandInfo .trip,
+  .islandInfo .routeHint {
+    line-height: 1.15;
+  }
+  .islandInfo .tileHint p {
+    line-height: 1.2;
+  }
+}
+@media (min-width: 551px) and (min-height: 551px) and (max-height: 925px) {
+  .atlas .islandInfo {
+    padding-block: 8px 12px;
+    gap: 6px;
+  }
+  .islandInfo .atlasBody,
+  .islandInfo .atlasAside {
+    gap: 6px;
+  }
+  .islandInfo .atlasAside {
+    min-height: 145px;
   }
 }

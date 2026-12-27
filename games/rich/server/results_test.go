@@ -1,6 +1,7 @@
 package rich
 
 import (
+	"bytes"
 	"encoding/json"
 	"testing"
 	"time"
@@ -45,17 +46,90 @@ func TestRecordAndHistory(t *testing.T) {
 		}
 	}
 	lobby = openLobby(t, store)
-	if got, err := lobby.record(p.ID); err != nil || got != (Record{Games: 12, Wins: 12}) {
+	if got, err := lobby.history(p.ID); err != nil || got.Games != 12 || got.Wins != 12 {
 		t.Fatalf("重开数据库后战绩不符 %+v %v", got, err)
 	}
-	history, err := lobby.history(q.ID)
-	if err != nil || len(history) != 10 || history[0].Ended != 11 || history[9].Ended != 2 {
-		t.Fatalf("最近十场记录不符 %+v %v", history, err)
+	record, err := lobby.history(q.ID)
+	history := record.Recent
+	if err != nil || record.Games != 12 || record.Wins != 0 || len(history) != 10 || history[0].Ended != 11 || history[9].Ended != 2 {
+		t.Fatalf("总数或最近十场记录不符 %+v %v", record, err)
 	}
 	for _, r := range history {
 		if r.Place != 2 || r.Wealth != 2600 {
 			t.Fatalf("混入了另一位玩家的成绩 %+v", r)
 		}
+	}
+}
+
+func TestShopWithoutAffordableCards(t *testing.T) {
+	l := Lobby{turn: 45 * time.Second}
+	seats := []seat{{ID: 1}, {ID: 2}}
+	r := &room{Game: newGame(0, 12, seats, 0, nil),
+		Members: []*member{{seat: seats[0], Online: true}, {seat: seats[1], Online: true}}}
+	g := r.Game
+	g.Phase, g.Sale = "shop", []string{"build", "mine", "steer"}
+	g.current().Cash, g.current().Shares[0] = 150, 2
+	g.Lots[1] = lot{Owner: 0, Level: 1}
+	if g.act(action{Type: "trade", Index: 0, Target: -1}) || g.act(action{Type: "sell", Index: 1}) {
+		t.Fatal("进店后不能通过卖房或卖股补足现金")
+	}
+	l.schedule(r)
+	if r.Deadline == 0 || time.Until(r.due) > 3*time.Second || g.auto().Type != "pass" {
+		t.Fatal("买不起任何一张卡时应短暂停留后离开")
+	}
+	if len(r.view(2).Game.Sale) != 0 || len(r.view(1).Game.Sale) != 3 {
+		t.Fatal("商店选项仍应只发给本人")
+	}
+	l.turn = time.Second
+	l.schedule(r)
+	if time.Until(r.due) > l.turn || !g.act(action{Type: "pass"}) {
+		t.Fatal("不能延长更短的时限或阻止手动离开")
+	}
+	g.Phase, g.Round, g.current().Cash = "shop", g.Limit, 240
+	l.turn = 45 * time.Second
+	full := time.Now().Add(l.turn)
+	l.schedule(r)
+	if r.due.Before(full) || !g.act(action{Type: "shop", Index: 1}) || g.current().Cash != 0 {
+		t.Fatal("末轮现金刚好够买一张卡，也应留足时间并允许购买")
+	}
+}
+
+func TestTimedOutCardContinuesRoll(t *testing.T) {
+	store := testdb.Open(t)
+	a, b := players(t, store)
+	l := openLobby(t, store)
+	l.turn = 45 * time.Second
+	seats := []seat{{ID: a.ID}, {ID: b.ID}}
+	r := &room{summary: summary{ID: "123456"}, Game: newGame(0, 12, seats, 0, func() float64 { return 0 }),
+		Members: []*member{{seat: seats[0], Online: true}, {seat: seats[1], Online: true}}}
+	l.rooms[r.ID], l.membership[a.ID] = r, r
+	g := r.Game
+	g.current().Hand = []string{"shield"}
+	l.schedule(r)
+	l.Tick(r.due)
+	if !g.Used || g.Phase != "roll" || r.Deadline != r.due.UnixMilli() || time.Until(r.due) > time.Second {
+		t.Fatal("超时自动用盾后应短暂停留，不能再等一个完整回合")
+	}
+	roll := r.due
+	r.Members[0].Online = false
+	l.syncDecision(r, a.ID)
+	r.Members[0].Online = true
+	l.syncDecision(r, a.ID)
+	if r.due != roll {
+		t.Fatal("短暂重连不能延长自动掷骰的等待")
+	}
+	full := time.Now().Add(l.turn)
+	if err := l.handle(a, request{Op: "play", Seq: g.Seq, Action: &action{Type: "trade", Index: 0, Target: 1}}); err != "" {
+		t.Fatal(err)
+	}
+	l.Tick(roll)
+	if !g.Traded || g.Phase != "roll" || r.due.Before(full) {
+		t.Fatal("玩家抢先交易后应接管掷骰，旧计时失效")
+	}
+	l.Tick(r.due)
+	l.Tick(r.due)
+	if g.Phase != "land" || r.due.Before(full) {
+		t.Fatal("到达地皮后应有完整的购地时间")
 	}
 }
 
@@ -113,8 +187,159 @@ func TestPauseAndRestore(t *testing.T) {
 		t.Fatal("对局已结束，存档应已移除")
 	}
 	for _, c := range []*realtime.Client{a, b} {
-		if v, err := l.record(c.ID); err != nil || v.Games != 1 {
+		if v, err := l.history(c.ID); err != nil || v.Games != 1 {
 			t.Fatalf("原玩家战绩不符 %+v %v", v, err)
+		}
+	}
+}
+
+func TestRestoreCardEvents(t *testing.T) {
+	store := testdb.Open(t)
+	a, b := players(t, store)
+	l := openLobby(t, store)
+	seats := []seat{{ID: a.ID, Name: a.Name}, {ID: b.ID, Name: b.Name, Hero: 1}}
+	r := &room{summary: summary{ID: "123456"}, Game: newGame(0, 12, seats, 0, nil),
+		Members: []*member{{seat: seats[0]}, {seat: seats[1]}}}
+	r.Game.Events = []event{
+		{Kind: "card", Text: "白帆 获得 建造锤、火箭背包"},
+		{Kind: "card", Text: "白帆 买了免租盾"},
+		{Kind: "coin", Text: "白帆 选择了准备远航，获得 遥控骰子 · 160 金币"},
+		{Kind: "card", Text: "白帆 使用了免租盾", Played: &played{Key: "shield"}},
+	}
+	r.Game.draw(1)
+	if err := l.save(r); err != nil {
+		t.Fatal(err)
+	}
+	restored := openLobby(t, store).rooms[r.ID]
+	other, owner := restored.view(b.ID).Game, restored.view(a.ID).Game
+	for i, want := range []string{"白帆 获得 1 张卡片", "白帆 获得了卡片", "白帆 买了 1 张卡片", "白帆 领取了活动奖励", "白帆 使用了免租盾"} {
+		e := other.Events[i]
+		if e.Text != want || owner.Events[i].Text != r.Game.Events[i].Text {
+			t.Fatalf("重启后第 %d 条领牌或出牌记录错误 %+v", i, e)
+		}
+	}
+}
+
+func TestFinishAfterBankruptcy(t *testing.T) {
+	store := testdb.Open(t)
+	a, b := players(t, store)
+	l := openLobby(t, store)
+	seats := []seat{{ID: a.ID, Name: a.Name}, {ID: b.ID, Name: b.Name, Hero: 1}}
+	r := &room{summary: summary{ID: "123456", Host: a.ID}, Game: newGame(3, 12, seats, 1, nil),
+		Members: []*member{{seat: seats[0], Online: true}, {seat: seats[1], Online: true}}}
+	l.rooms[r.ID], l.membership[a.ID], l.membership[b.ID] = r, r, r
+	g := r.Game
+	finish := request{Op: "finish"}
+	g.Turn, g.Phase = 1, "next"
+	g.current().Cash, g.current().Out = 0, true
+	g.Players[0].Out = true
+	if l.handle(b, finish) == "" {
+		t.Fatal("还有其他真人观战时不能代替对方结束比赛")
+	}
+	g.Players[0].Out = false
+	l.Disconnect(a)
+	if l.handle(b, finish) == "" || g.Seq != 0 {
+		t.Fatal("其他真人掉线时仍应保留席位，不能直接结算")
+	}
+	// 房主确认放弃席位后，第二个座位才是唯一留下的真人。
+	l.leave(a.ID)
+	g.current().Out = false
+	if l.handle(b, finish) == "" {
+		t.Fatal("本人未破产时不能直接结算")
+	}
+	g.current().Out, r.Paused = true, true
+	if l.handle(b, finish) == "" {
+		t.Fatal("暂停时不能结束对局")
+	}
+	r.Paused = false
+	l.schedule(r)
+	l.Tick(r.due)
+	if g.Phase != "roll" || !g.current().Bot {
+		t.Fatal("不点结算时应继续观看电脑行动")
+	}
+	// 从同一存档逐步走完，核对收盘、分红、手牌、资产和完整事件记录。
+	want := openLobby(t, store).rooms[r.ID].Game
+	for want.Phase != "over" {
+		if !want.act(want.auto()) {
+			t.Fatal("电脑未能继续行动")
+		}
+	}
+	if err := l.handle(b, finish); err != "" {
+		t.Fatal(err)
+	}
+	actual, err1 := json.Marshal(g)
+	expected, err2 := json.Marshal(want)
+	if err1 != nil || err2 != nil || !bytes.Equal(actual, expected) || !r.due.IsZero() {
+		t.Fatal("直接结算必须与逐步观战结果相同，并停止计时")
+	}
+	if l.handle(b, finish) == "" {
+		t.Fatal("不能重复结算")
+	}
+	l = openLobby(t, store)
+	record, err := l.history(b.ID)
+	rows := record.Recent
+	if err != nil || len(l.rooms) != 0 || len(rows) != 1 || rows[0].Place != 3 || rows[0].Wealth != 0 {
+		t.Fatalf("应清除存档并只记录一次战绩 %+v %v", rows, err)
+	}
+}
+
+func TestAwaitingScore(t *testing.T) {
+	g := newGame(0, 12, []seat{{ID: 1}, {ID: 2, Hero: 1}}, 0, nil)
+	g.Round, g.Turn = g.Limit, 1
+	for _, phase := range []string{"roll", "move", "fork", "land", "shop", "visit"} {
+		g.Phase = phase
+		if g.awaitingScore() {
+			t.Fatalf("%s 阶段仍有操作或落地事件，不能提前结算", phase)
+		}
+	}
+	g.Phase, g.Turn = "next", 0
+	if g.awaitingScore() {
+		t.Fatal("最后一轮仍有玩家等待行动")
+	}
+	g.Round, g.Players[0].Out = 3, true
+	if !g.awaitingScore() {
+		t.Fatal("只剩一名玩家时胜负已定")
+	}
+}
+
+func TestLeaveAfterFinalMove(t *testing.T) {
+	store := testdb.Open(t)
+	a, b := players(t, store)
+	l := openLobby(t, store)
+	seats := []seat{{ID: a.ID, Name: a.Name}, {ID: b.ID, Name: b.Name, Hero: 1}}
+	r := &room{summary: summary{ID: "123456", Host: a.ID}, Game: newGame(0, 12, seats, 1, nil),
+		Members: []*member{{seat: seats[0]}, {seat: seats[1]}}}
+	// 最后一位电脑已破产，乙完成操作后只剩收盘、分红和结算。
+	g := r.Game
+	g.Round, g.Turn, g.Phase = g.Limit, 1, "next"
+	g.Players[0].Cash, g.Players[0].Shares[0] = 500, 1
+	g.Players[2].Cash, g.Players[2].Out = 0, true
+	if err := l.save(r); err != nil {
+		t.Fatal(err)
+	}
+	l = openLobby(t, store)
+	r = l.rooms[r.ID]
+	for _, c := range []*realtime.Client{a, b} {
+		if err := l.handle(c, request{Op: "return", ID: json.Number(r.ID)}); err != "" {
+			t.Fatal(err)
+		}
+	}
+	if err := l.handle(a, request{Op: "leave"}); err != "" {
+		t.Fatal(err)
+	}
+	if r.Game.Phase != "over" || r.Paused || !r.due.IsZero() || r.Host != b.ID {
+		t.Fatal("应按原名单结算，留下的玩家可以查看结果并重新开局")
+	}
+	l.Tick(time.Now().Add(time.Minute))
+	l = openLobby(t, store)
+	if len(l.rooms) != 0 || r.Game.Players[0].Report.Dividends != 5 {
+		t.Fatal("最后一回合应正常分红并移除存档")
+	}
+	for i, c := range []*realtime.Client{a, b} {
+		record, err := l.history(c.ID)
+		rows := record.Recent
+		if err != nil || len(rows) != 1 || rows[0].Place != 2-i || rows[0].Wealth != r.Game.assets(i) {
+			t.Fatalf("%s 的战绩不符 %+v %v", c.Name, rows, err)
 		}
 	}
 }

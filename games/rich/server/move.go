@@ -32,6 +32,10 @@ func (g *game) segment(from, steps int, reverse bool, choice int, ignoreTraps bo
 }
 
 func (g *game) paths(steps int, reverse, ignoreTraps bool) [][]int {
+	return g.pathsFrom(g.current().Pos, steps, reverse, ignoreTraps)
+}
+
+func (g *game) pathsFrom(from, steps int, reverse, ignoreTraps bool) [][]int {
 	var routes [][]int
 	var explore func(int, []int)
 	explore = func(from int, walked []int) {
@@ -46,7 +50,7 @@ func (g *game) paths(steps int, reverse, ignoreTraps bool) [][]int {
 			}
 		}
 	}
-	explore(g.current().Pos, nil)
+	explore(from, nil)
 	return routes
 }
 
@@ -64,17 +68,22 @@ func (g *game) move(dice []int, reverse bool) {
 	g.note("roll", "%s 掷出 %s 点", p.Name, strings.Join(values, " + "))
 }
 
+func (g *game) lapReward() int {
+	reward := 600
+	if g.current().Hero == 0 {
+		reward += 300
+	}
+	if g.Map == 0 {
+		reward += 200
+	}
+	return reward
+}
+
 func (g *game) settle() {
 	p := g.current()
 	if !g.Reverse && slices.Contains(g.Path, 0) {
 		p.Report.Laps++
-		reward := 600
-		if p.Hero == 0 {
-			reward += 300
-		}
-		if g.Map == 0 {
-			reward += 200
-		}
+		reward := g.lapReward()
 		p.Cash += reward
 		suffix := ""
 		if g.Map == 2 {
@@ -134,7 +143,7 @@ func (g *game) settle() {
 		} else if p.Shields > 0 {
 			p.Shields--
 			p.Report.Shielded++
-			g.note("shield", "%s 触发护盾，免付租金", p.Name)
+			g.note("shield", "%s · %s 用护盾免付租金 %d", t.Name, p.Name, g.rent(p.Pos))
 		} else {
 			g.pay(g.rent(p.Pos), l.Owner)
 		}
@@ -193,8 +202,9 @@ func (g *game) settle() {
 		case 6:
 			lots := g.targets("build")
 			if len(lots) > 0 {
-				g.Lots[pick(g, lots)].Level++
-				g.note("home", "工匠造访，一处房产免费升级")
+				i := pick(g, lots)
+				g.Lots[i].Level++
+				g.note("home", "工匠造访，%s免费升至 %d 级", g.board[i].Name, g.Lots[i].Level)
 			} else {
 				g.draw(1)
 			}
@@ -202,16 +212,28 @@ func (g *game) settle() {
 	}
 }
 
-func (g *game) next() {
+func (g *game) wonByElimination() bool {
 	active := 0
 	for _, p := range g.Players {
 		if !p.Out {
 			active++
 		}
 	}
+	return active <= 1
+}
+
+func (g *game) awaitingScore() bool {
+	if g.Phase != "next" {
+		return false
+	}
+	return g.wonByElimination() || g.Round == g.Limit &&
+		!slices.ContainsFunc(g.Players[g.Turn+1:], func(p player) bool { return !p.Out })
+}
+
+func (g *game) next() {
+	won := g.wonByElimination()
 	for {
 		g.Turn = (g.Turn + 1) % len(g.Players)
-		won := active <= 1
 		if g.Turn == 0 {
 			g.closingBell()
 		}

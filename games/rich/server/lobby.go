@@ -25,18 +25,28 @@ type member struct {
 	VoiceLocked bool `json:"voiceLocked"`
 }
 
+// 暂停时只摘出辨认进度所需的公开信息，不能把带手牌的 player 放进列表。
+type pausedTurn struct {
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	Pos       int    `json:"pos"`
+	Phase     string `json:"phase"`
+	Level     int    `json:"level"`
+	Remaining int    `json:"remaining"`
+}
 type summary struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Locked  bool     `json:"locked"`
-	Host    int      `json:"host"`
-	Map     int      `json:"map"`
-	Rounds  int      `json:"rounds"`
-	Bots    int      `json:"bots"`
-	Players int      `json:"players"`
-	Playing bool     `json:"playing"`
-	Round   int      `json:"round,omitzero"`
-	Names   []string `json:"names,omitempty"`
+	ID       string      `json:"id"`
+	Name     string      `json:"name"`
+	Locked   bool        `json:"locked"`
+	Host     int         `json:"host"`
+	Map      int         `json:"map"`
+	Rounds   int         `json:"rounds"`
+	Bots     int         `json:"bots"`
+	Players  int         `json:"players"`
+	Playing  bool        `json:"playing"`
+	Round    int         `json:"round,omitzero"`
+	Names    []string    `json:"names,omitempty"`
+	Progress *pausedTurn `json:"progress,omitzero"`
 }
 type message struct {
 	ID   int    `json:"id"`
@@ -54,6 +64,7 @@ type room struct {
 	Paused   bool      `json:"paused"`
 	password string
 	due      time.Time
+	decision time.Time
 	serial   int
 }
 
@@ -80,7 +91,7 @@ func New(db *sql.DB, turn, reconnect time.Duration) *Lobby {
 }
 
 // 等待室公开可见，已开局的房间只列给仍有席位的账号。
-func (l *Lobby) listings(target *realtime.Client) {
+func (l *Lobby) roomLists() ([]summary, map[int][]summary) {
 	waiting := []summary{}
 	matches := map[int][]summary{}
 	for _, r := range l.rooms {
@@ -90,6 +101,14 @@ func (l *Lobby) listings(target *realtime.Client) {
 			waiting = append(waiting, info)
 		} else if r.active() {
 			info.Playing, info.Round = true, r.Game.Round
+			if r.Paused {
+				g := r.Game
+				p := g.current()
+				info.Progress = &pausedTurn{
+					ID: p.ID, Name: p.Name, Pos: p.Pos, Phase: g.Phase,
+					Level: g.Lots[p.Pos].Level, Remaining: g.Remaining,
+				}
+			}
 			for _, m := range r.Members {
 				info.Names = append(info.Names, m.Name)
 			}
@@ -98,6 +117,11 @@ func (l *Lobby) listings(target *realtime.Client) {
 			}
 		}
 	}
+	return waiting, matches
+}
+
+func (l *Lobby) listings(target *realtime.Client) {
+	waiting, matches := l.roomLists()
 	byID := func(a, b summary) int { return strings.Compare(a.ID, b.ID) }
 	slices.SortFunc(waiting, byID)
 	for _, c := range l.clients {
@@ -109,7 +133,7 @@ func (l *Lobby) listings(target *realtime.Client) {
 	}
 }
 
-// 保留对手的手牌张数，每位玩家只收到自己的牌面。
+// 牌面、商店选项和领牌详情只发给本人，出牌记录对所有人公开。
 func (r *room) view(id int) room {
 	v := *r
 	v.Players, v.Playing = len(r.Members), r.Game != nil
@@ -125,6 +149,16 @@ func (r *room) view(id int) room {
 				back[j] = "back"
 			}
 			g.Players[i].Hand = back
+		}
+		if g.Phase != "shop" || g.current().ID != id {
+			g.Sale = []string{}
+		}
+		g.Events = slices.Clone(g.Events)
+		for i, e := range g.Events {
+			if e.PublicText != "" && g.Players[e.Actor].ID != id {
+				g.Events[i].Text = e.PublicText
+			}
+			g.Events[i].PublicText = ""
 		}
 		v.Game = &g
 	}
@@ -142,25 +176,51 @@ func (l *Lobby) publish(r *room) {
 func (l *Lobby) schedule(r *room) {
 	r.Deadline = 0
 	r.due = time.Time{}
-	g := r.Game
+	r.decision = time.Time{}
 	if !r.active() || r.Paused {
+		return
+	}
+	switch r.Game.Phase {
+	case "move":
+		r.due = time.Now().Add(r.Game.moveDuration())
+	case "next":
+		r.due = time.Now().Add(1300 * time.Millisecond)
+	default:
+		l.syncDecision(r, r.Game.current().ID)
+	}
+}
+
+const autoDelay = 950 * time.Millisecond
+
+// 断线只提前电脑接手的时间。归队时沿用本次选择的截止时间，移动和结算动画不重新计时。
+func (l *Lobby) syncDecision(r *room, id int) {
+	g := r.Game
+	if !r.active() || r.Paused || g.Phase == "move" || g.Phase == "next" || g.current().ID != id {
 		return
 	}
 	p := g.current()
 	m := r.member(p.ID)
 	now := time.Now()
-	delay := l.turn
-	switch {
-	case g.Phase == "move":
-		delay = g.moveDuration()
-	case g.Phase == "next":
-		delay = 1300 * time.Millisecond
-	case p.Bot || m == nil || !m.Online:
-		delay = 950 * time.Millisecond
-	default:
-		r.Deadline = now.Add(delay).UnixMilli()
+	if p.Bot || m == nil || !m.Online {
+		r.Deadline = 0
+		r.due = now.Add(autoDelay)
+		if !r.decision.IsZero() && r.decision.Before(r.due) {
+			r.due = r.decision
+		}
+		return
 	}
-	r.due = now.Add(delay)
+	if r.decision.IsZero() {
+		wait := l.turn
+		// 进店后不能卖股或卖房。没有能买的卡时，只需留出看清提示的时间。
+		if g.Phase == "shop" && !slices.ContainsFunc(g.Sale, func(key string) bool {
+			return catalog.Cards[key].Price <= p.Cash
+		}) {
+			wait = min(wait, 3*time.Second)
+		}
+		r.decision = now.Add(wait)
+	}
+	r.due = r.decision
+	r.Deadline = r.due.UnixMilli()
 }
 
 func (l *Lobby) Connect(c *realtime.Client) {
@@ -172,9 +232,7 @@ func (l *Lobby) Connect(c *realtime.Client) {
 	} else {
 		m := r.member(c.ID)
 		m.Online, m.Mic = true, false
-		if r.Game != nil && r.Game.current().ID == c.ID {
-			l.schedule(r)
-		}
+		l.syncDecision(r, c.ID)
 		l.publish(r)
 	}
 	l.listings(c)
@@ -188,11 +246,14 @@ func (l *Lobby) Disconnect(c *realtime.Client) {
 	m := r.member(c.ID)
 	m.Online, m.Mic, m.Ready = false, false, false
 	if r.active() {
-		if !slices.ContainsFunc(r.Members, func(p *member) bool { return p.Online }) {
+		if !r.Paused && !slices.ContainsFunc(r.Members, func(p *member) bool { return p.Online }) {
 			r.Paused = true
+			l.listings(nil)
 		}
-		if r.Paused || r.Game.current().ID == c.ID {
+		if r.Paused {
 			l.schedule(r)
+		} else {
+			l.syncDecision(r, c.ID)
 		}
 	}
 	l.publish(r)
@@ -224,6 +285,13 @@ func (l *Lobby) leave(id int) {
 	r := l.membership[id]
 	if r == nil {
 		return
+	}
+	// 所有行动已经结束，离席只跳过结算前的等待，收盘和战绩仍按原名单处理。
+	if r.Game != nil && r.Game.awaitingScore() {
+		r.Game.act(action{Type: "next"})
+		r.Paused = false
+		l.score(r, time.Now())
+		l.schedule(r)
 	}
 	r.Members = slices.DeleteFunc(r.Members, func(m *member) bool { return m.ID == id })
 	if len(r.Members) == 0 {
@@ -323,9 +391,7 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 		}
 		l.membership[id] = r
 		r.member(id).Online = true
-		if r.Game.current().ID == id {
-			l.schedule(r)
-		}
+		l.syncDecision(r, id)
 		l.publish(r)
 		return ""
 	}
@@ -401,13 +467,14 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 		m.Online, m.Ready, m.Mic = false, false, false
 		l.detach(id)
 		l.schedule(r)
-		l.listings(c)
+		l.listings(nil)
 	case "resume":
 		if !r.active() || !r.Paused {
 			return "对局未暂停"
 		}
 		r.Paused = false
 		l.schedule(r)
+		l.listings(nil)
 	case "say":
 		if m.TextLocked {
 			return "房主已将你禁言"
@@ -528,6 +595,17 @@ func (l *Lobby) handle(c *realtime.Client, a request) string {
 		}
 		l.autosave(r)
 		l.schedule(r)
+	case "finish":
+		// 掉线或暂时离开的玩家仍占席位。只允许唯一的真人在破产后跳过电脑的等待时间。
+		if !r.active() || r.Paused || !m.Online || len(r.Members) != 1 ||
+			slices.ContainsFunc(r.Game.Players, func(p player) bool { return !p.Bot && !p.Out }) {
+			return "只有唯一的真人玩家破产后才能直接结算"
+		}
+		for r.active() {
+			r.Game.act(r.Game.auto())
+		}
+		l.score(r, time.Now())
+		l.schedule(r)
 	case "reset":
 		if r.Host != id || r.Game == nil || r.Game.Phase != "over" {
 			return "仅房主可重新开局"
@@ -569,16 +647,6 @@ func (l *Lobby) score(r *room, now time.Time) {
 		r.transferHost()
 	}
 	l.listings(nil)
-	for _, v := range results {
-		if c := l.clients[v.UID]; c != nil {
-			record, err := l.record(v.UID)
-			if err != nil {
-				log.Print("读取萌岛大亨战绩失败 ", err)
-				continue
-			}
-			c.Send(map[string]any{"type": "account", "user": map[string]any{"id": c.ID, "name": c.Name, "games": record.Games, "wins": record.Wins}})
-		}
-	}
 }
 func (l *Lobby) Tick(now time.Time) {
 	for id, deadline := range l.pending {
@@ -595,7 +663,8 @@ func (l *Lobby) Tick(now time.Time) {
 			continue
 		}
 		round := r.Game.Round
-		r.Game.act(r.Game.auto())
+		a := r.Game.auto()
+		r.Game.act(a)
 		if r.Game.Phase == "over" {
 			l.score(r, now)
 		} else {
@@ -604,7 +673,13 @@ func (l *Lobby) Tick(now time.Time) {
 				l.listings(nil)
 			}
 		}
-		l.schedule(r)
+		// 在线玩家超时用卡后，电脑接着掷骰。期间手动操作仍可接管。
+		if r.Deadline != 0 && a.Type == "card" && r.Game.Phase == "roll" {
+			r.decision = time.Now().Add(autoDelay)
+			l.syncDecision(r, r.Game.current().ID)
+		} else {
+			l.schedule(r)
+		}
 		l.publish(r)
 	}
 }

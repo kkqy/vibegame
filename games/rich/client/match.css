@@ -94,6 +94,15 @@
   width: 20px;
   color: #2588d7;
 }
+.speed {
+  justify-content: center;
+  width: 5.75em;
+  padding-inline: 0;
+}
+.speed.fastBots {
+  gap: 4px;
+  background: #dcf4ff;
+}
 .mapName b {
   background: #dcf4ff;
   color: #1565a7;
@@ -185,10 +194,45 @@
   overflow: hidden;
   white-space: nowrap;
 }
-.personName svg {
-  color: #1675ff;
-  display: inline;
-  vertical-align: middle;
+.selfTag {
+  display: inline-block;
+  margin-right: 4px;
+  border-radius: 6px;
+  padding-inline: 3px;
+  background: #1069bb;
+  color: white;
+  font-size: 12px;
+  line-height: 17px;
+  vertical-align: 1px;
+}
+.person .selfTag {
+  position: absolute;
+  bottom: -4px;
+  left: -6px;
+  border: 1px solid white;
+  text-align: center;
+}
+.protection {
+  position: absolute;
+  top: 0;
+  right: 1px;
+  display: grid;
+  place-items: center;
+  color: #1171d9;
+}
+.protection > * {
+  grid-area: 1 / 1;
+}
+.protection b {
+  color: white;
+  font-size: 11px;
+  line-height: 1;
+  padding-bottom: 2px;
+}
+@media (min-aspect-ratio: 1/1) {
+  .personName:has(+ .protection) {
+    padding-right: 19px;
+  }
 }
 .lost {
   opacity: 0.68;
@@ -203,6 +247,9 @@
 }
 .cash .art {
   width: 1.35em;
+}
+.noticeRow {
+  display: contents;
 }
 .comm {
   top: calc(var(--top) + var(--d) + 4dvh);
@@ -241,7 +288,7 @@
   justify-content: center;
   font-size: clamp(0.9rem, 1.22vw, 1.2rem);
   animation: pop 0.18s;
-  max-width: 35vw;
+  max-width: 32vw;
 }
 .banner i,
 .log i {
@@ -251,9 +298,50 @@
   border-radius: 50%;
   background: var(--turn);
 }
+.banner small {
+  display: block;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #426485;
+}
+.rentSummary {
+  text-wrap: balance;
+  word-break: keep-all;
+}
+.history {
+  overflow-anchor: none;
+}
+.history .log p {
+  line-height: 1.5;
+}
+.history .panelTitle,
+.panelTitle:has(> .myTurn) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.myTurn {
+  position: absolute;
+  left: 8px;
+  min-width: 45px;
+  padding: 2px 4px;
+  color: #9a3f0a;
+  background: #fff3c1;
+  border-radius: 12px;
+  font-size: 12px;
+  line-height: 1.08;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
 .time {
   color: #ef6926;
   white-space: nowrap;
+}
+.myTurn .time {
+  display: block;
+  font-size: 14px;
+  color: inherit;
 }
 .actionBar {
   inset: auto var(--mx) calc(var(--bottom) + 6px);
@@ -280,25 +368,30 @@
   width: clamp(65px, 6vw, 92px);
   aspect-ratio: 0.79;
   color: #184576;
-  transition: transform 0.18s;
 }
 .card .art {
   width: 87%;
   filter: drop-shadow(0 3px 3px #69230626);
+  transition: transform 0.18s;
 }
 .card span:last-child {
   font-size: clamp(12px, 0.95vw, 15px);
   color: white;
   border-radius: 6px;
   padding: 3px 0;
-  background: var(--tone);
+  background: color-mix(in srgb, var(--tone) 72%, #123466);
   width: 98%;
   text-shadow: 0 1px 2px #3b3a6b80;
   white-space: nowrap;
 }
-.card:hover,
-.card:focus-visible {
-  transform: translateY(-7px) rotate(-4deg);
+.card.previewOnly {
+  filter: saturate(0.22);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .card:hover .art,
+  .card:focus-visible .art {
+    transform: translateY(-7px) rotate(-4deg);
+  }
 }
 .noCard {
   padding: 10px 16px;
@@ -314,6 +407,15 @@
   width: 34%;
   bottom: 0;
   left: 0;
+}
+.roll.finish {
+  padding-left: 0;
+  gap: 3px;
+  letter-spacing: normal;
+}
+.roll.finish .art {
+  position: static;
+  width: 27%;
 }
 .roll:disabled {
   opacity: 0.94;
@@ -365,15 +467,64 @@
   width: 112px;
   filter: drop-shadow(0 5px 3px #893b1029);
 }
+.cardDetail .risk {
+  white-space: nowrap;
+  color: #b23c24;
+}
+.cardDetail .targetGrid small.risk {
+  white-space: normal;
+  text-wrap: balance;
+}
+@media (max-height: 475px) and (min-aspect-ratio: 1/1) {
+  .cardDetail .panelTitle {
+    min-height: 48px;
+    padding-block: 4px;
+  }
+  .cardDetail .stack {
+    gap: 7px;
+    padding-block: 10px;
+  }
+  .cardDetail .itemIntro {
+    display: grid;
+    grid-template-columns: 56px 1fr;
+    align-items: center;
+    column-gap: 10px;
+    text-align: left;
+  }
+  .cardDetail .itemIntro .art {
+    grid-row: 1 / 3;
+    width: 56px;
+  }
+  .cardDetail .itemIntro p:last-child {
+    grid-row: 1 / 3;
+  }
+}
 .targetGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding-bottom: 4px;
   gap: 8px;
 }
 .targetGrid .soft {
-  padding: 7px 4px;
+  padding: 6px 4px;
   font-size: 15px;
   overflow-wrap: anywhere;
+}
+.swapTargets {
+  grid-template-columns: repeat(auto-fit, minmax(117px, 1fr));
+}
+.swapTargets .soft {
+  line-height: 1.25;
+  padding: 4px;
+}
+.swapTargets .soft small:not(.risk) {
+  color: #28587f;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 
 .rents {
@@ -411,6 +562,10 @@
 .rank p {
   font-size: 12px;
 }
+.wealth .rank strong {
+  display: block;
+  text-wrap: balance;
+}
 .log i {
   margin-right: 8px;
 }
@@ -423,6 +578,59 @@
 .shopLine strong {
   white-space: nowrap;
   font-size: 15px;
+  text-align: right;
+}
+.shopLine strong small {
+  display: block;
+  color: #395f7d;
+  font-size: 12px;
+}
+.guideShop h3 {
+  font-size: 16px;
+  margin-bottom: 3px;
+}
+.guideShop .pad p {
+  font-size: 14px;
+}
+.guideShop .held {
+  margin-left: 5px;
+  font-size: 12px;
+  color: #346889;
+  white-space: nowrap;
+}
+.guideShop .shopLine:disabled {
+  opacity: 1;
+  filter: none;
+  color: #617687;
+  background: #edf1f5;
+}
+.guideShop .shopLine:disabled .art {
+  filter: grayscale(0.85);
+}
+.guideShop .shopLine:disabled strong {
+  color: inherit;
+}
+.guideShop .shopLine:disabled strong small {
+  color: #a13726;
+}
+@media (max-width: 374px) {
+  .guideShop .pad {
+    gap: 9px;
+    padding: 12px;
+  }
+  .guideShop .shopLine {
+    padding: 8px;
+  }
+}
+@media (max-width: 539px) and (max-height: 520px) {
+  .guideShop .pad {
+    gap: 6px;
+    padding-block: 7px;
+  }
+  .guideShop .shopLine {
+    padding-block: 6px;
+    line-height: 1.25;
+  }
 }
 .toss {
   top: 47%;
@@ -433,13 +641,13 @@
   perspective: 730px;
   pointer-events: none;
   --size: clamp(64px, 8.4vw, 124px);
-  animation: toss calc(0.65s / var(--rate)) ease-in-out both;
+  animation: toss 0.65s ease-in-out both;
 }
 .die {
   width: var(--size);
   height: var(--size);
   transform-style: preserve-3d;
-  animation: throw calc(0.49s / var(--rate)) ease-out both;
+  animation: throw 0.49s ease-out both;
 }
 .side {
   position: absolute;
@@ -518,12 +726,6 @@
   .card span:last-child {
     font-size: 11px;
   }
-  .hand:has(> :nth-child(6)) .card .art {
-    width: 41px;
-  }
-  .hand:has(> :nth-child(6)) .card span:last-child {
-    display: none;
-  }
   .person {
     gap: 0 8px;
   }
@@ -531,11 +733,27 @@
     width: 38px;
   }
 }
+@media (max-width: 459px) and (max-aspect-ratio: 999/1000) {
+  .tools button:nth-last-child(2) {
+    display: none;
+  }
+  .quickSettings .soft {
+    padding-inline: 6px;
+  }
+}
+@media (min-width: 460px), (min-aspect-ratio: 1/1) {
+  .compactGuide,
+  .quickSettings:has(.compactGuide:only-child) {
+    display: none;
+  }
+}
 @media (max-aspect-ratio: 999/1000) {
   .gameTop {
     gap: 6px;
     --d: 42px;
   }
+}
+@media (max-aspect-ratio: 999/1000), (max-width: 510px) {
   .mapName {
     font-size: 14px;
     flex-direction: column;
@@ -548,16 +766,17 @@
     padding: 0;
     font-size: 11px;
   }
-  .mapName svg,
-  .tools button:nth-last-child(2) {
+  .mapName svg {
     display: none;
   }
+}
+@media (max-aspect-ratio: 999/1000) {
   .tools {
     gap: 6px;
   }
   .speed {
     font-size: 15px;
-    padding: 0 10px;
+    width: 4.55em;
     gap: 2px;
   }
   .speed svg {
@@ -585,6 +804,11 @@
     width: 100%;
     text-align: center;
   }
+  .person .selfTag {
+    top: 17px;
+    left: -3px;
+    bottom: auto;
+  }
   .person .face {
     width: clamp(30px, 8vw, 44px);
   }
@@ -597,8 +821,10 @@
   .cash .art {
     width: 18px;
   }
-  .comm {
+  .noticeRow {
     top: calc(var(--top) + 159px);
+  }
+  .comm {
     --d: 41px;
     gap: 7px;
   }
@@ -625,14 +851,7 @@
     border-radius: 12px;
   }
   .card span:last-child {
-    font-size: clamp(10px, 2.64vw, 13px);
-  }
-  .hand:has(> :nth-child(4)) .card {
-    width: min(11.5vw, 55px);
-    aspect-ratio: 1;
-  }
-  .hand:has(> :nth-child(4)) .card span:last-child {
-    display: none;
+    font-size: clamp(11px, 3vw, 13px);
   }
   .roll.menuBtn {
     width: 128px;
@@ -658,19 +877,11 @@
   }
 }
 @media (max-width: 374px) and (max-aspect-ratio: 999/1000) {
-  .speed svg,
   .tools button:nth-last-child(4) {
     display: none;
   }
-  .speed {
-    min-width: 40px;
-    padding: 0 6px;
-  }
   .card {
-    width: 47px;
-  }
-  .card span:last-child {
-    font-size: 9px;
+    width: 54px;
   }
   .hand {
     max-width: calc(100% - 119px);
@@ -701,6 +912,10 @@
     padding: 0 7px;
     gap: 4px;
   }
+  .speed {
+    width: 65px;
+    padding-inline: 0;
+  }
   .score {
     gap: 7px;
     top: calc(var(--top) + 52px);
@@ -726,13 +941,24 @@
     gap: 3px;
   }
   .card {
-    width: 43px;
-    aspect-ratio: 1;
+    width: 50px;
+    height: clamp(44px, 7.5vw, 54px);
     border-width: 2px;
-    border-radius: 12px;
+    border-radius: 10px;
+    padding: 1px 0;
+  }
+  .card .art {
+    width: clamp(22px, 3.5vw, 30px);
   }
   .card span:last-child {
-    display: none;
+    padding: 1px 0;
+    line-height: 1.1;
+    font-size: 10px;
+    white-space: normal;
+    text-wrap: balance;
+  }
+  .hand:has(> :nth-child(5)) .card .art {
+    width: clamp(16px, 3vw, 24px);
   }
   .roll.menuBtn {
     width: 125px;
@@ -744,8 +970,12 @@
     min-height: 37px;
     padding: 4px 9px;
     bottom: var(--bottom);
-    width: max-content;
-    max-width: 42vw;
+    left: calc(var(--mx) + 34vw + 6px);
+    right: calc(var(--mx) + 131px);
+    translate: none;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: none;
   }
   .safe {
     inset: 12% 10% 12% calc(var(--hud) + 14px);
@@ -767,14 +997,87 @@
     font-size: 12px;
   }
 }
+/* 窄横屏把五六张牌排在玩家栏正下方，卡名不挤成四行，棋盘中间仍能点选。 */
+@media (min-aspect-ratio: 1/1) and (max-width: 568px) and (min-height: 280px) {
+  .hand:has(> :nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    width: var(--hud);
+    gap: 6px 4px;
+    .card {
+      width: 100%;
+      height: 46px;
+    }
+    .card span:last-child {
+      font-size: 11px;
+    }
+  }
+  .match:has(.hand > :nth-child(5)) .banner {
+    left: calc(var(--mx) + var(--hud) + 6px);
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 510px) {
+  .mapName {
+    gap: 0;
+  }
+}
+/* 矮横屏四人排一列时，第三和第四位会被选路或购地面板挡住。 */
+@media (max-height: 370px) and (min-aspect-ratio: 1/1) {
+  .score:has(> :nth-child(3)) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    top: calc(var(--top) + 48px);
+    .person {
+      display: flex;
+      flex-direction: column;
+      padding: 2px 0;
+      gap: 2px;
+    }
+    .person .face {
+      width: 22px;
+    }
+    .personName {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+    .cash .art,
+    .person.active > svg {
+      display: none;
+    }
+    .selfTag {
+      top: 13px;
+      left: -3px;
+      bottom: auto;
+      padding-inline: 1px;
+      line-height: 14px;
+    }
+    .protection {
+      top: -4px;
+      right: -5px;
+    }
+  }
+}
 @media (max-aspect-ratio: 999/1000) {
   .hand:has(> :nth-child(4)) {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: min(60vw, 220px);
     gap: 5px;
   }
   .hand:has(> :nth-child(4)) .card {
-    width: clamp(42px, 11.5vw, 51px);
+    width: 100%;
+    height: clamp(44px, 12.5vw, 52px);
+    padding: 1px 0;
+  }
+  .hand:has(> :nth-child(4)) .card .art {
+    width: clamp(24px, 7vw, 30px);
+  }
+  .hand:has(> :nth-child(4)) .card span:last-child {
+    line-height: 1.2;
+    padding: 1px 0;
   }
   .actionBar:has(.card:nth-child(4)) {
     bottom: var(--bottom);
@@ -783,14 +1086,11 @@
     bottom: calc(var(--bottom) + 120px);
   }
 }
-@media (min-aspect-ratio: 1/1) {
+@media (min-aspect-ratio: 1/1) and (min-height: 571px) {
   .hand:has(> :nth-child(5)) .card span:last-child {
-    font-size: clamp(9px, 1vw, 14px);
-  }
-}
-@media (max-width: 750px) and (min-aspect-ratio: 1/1) {
-  .hand:has(> :nth-child(5)) .card .art {
-    width: 100%;
+    font-size: clamp(10px, 1.1vw, 14px);
+    white-space: normal;
+    text-wrap: balance;
   }
 }
 .delta {
@@ -839,6 +1139,77 @@
   color: #5983a3;
   font-size: 12px;
 }
+/* 只滚动目标列表，选到末尾时仍能看见卡名、剩余时间和路线图入口。 */
+:is(.cardDetail, .rollPlan) .sheet:has(.targetGrid) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--top) - var(--bottom) - 8px);
+}
+:is(.cardDetail, .rollPlan) .pad:has(.targetGrid) {
+  min-height: 0;
+}
+@media (max-width: 549px) and (max-height: 700px) {
+  .cardDetail .pad:has(.targetGrid) {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+  .cardDetail:has(.targetGrid) .itemIntro {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font-size: 14px;
+  }
+  .cardDetail:has(.targetGrid) .art {
+    width: 52px;
+    flex: none;
+  }
+}
+@media (min-width: 550px) and (min-height: 561px) {
+  .cardDetail:has(.targetGrid > :nth-child(7)) {
+    width: min(595px, 96vw);
+  }
+  .cardDetail .targetGrid:has(> :nth-child(7)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 550px) and (max-height: 560px) {
+  .cardDetail:has(.aim) {
+    width: min(780px, 96vw);
+  }
+  .cardDetail .pad:has(.aim) {
+    display: grid;
+    grid-template-columns: clamp(150px, 29vw, 205px) minmax(0, 1fr);
+    grid-template-rows: 1fr auto 1fr;
+    align-items: center;
+    padding: 8px 12px;
+    font-size: 14px;
+    text-align: center;
+  }
+  .cardDetail:has(.aim) .targetGrid {
+    grid-area: 1 / 2 / -1 / 3;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    max-height: 100%;
+  }
+  .cardDetail:has(.aim) .itemIntro {
+    display: block;
+    align-self: end;
+    text-align: center;
+  }
+  .cardDetail:has(.aim) .art {
+    width: min(56px, 17dvh);
+  }
+  .cardDetail .aim {
+    padding-inline: 3px;
+    gap: 3px;
+  }
+  .cardDetail .aim + b {
+    align-self: start;
+  }
+  .rollPlan .targetGrid .blockedRoll {
+    grid-column: span 2;
+  }
+}
 .confetti {
   position: absolute;
   pointer-events: none;
@@ -867,8 +1238,146 @@
     opacity: 0;
   }
 }
+.result .panelTitle {
+  padding-inline: 10px;
+}
+.victory {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.victory p {
+  font-size: 14px;
+}
 .victory .art {
+  width: 72px;
   animation: trophy 0.64s ease-out;
+}
+.standings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.result .pad > .log {
+  max-height: min(44dvh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  gap: 6px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.result .log p {
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+@media (max-width: 400px) {
+  .result .tabs:has(:nth-child(4)) button {
+    font-size: clamp(13px, 4vw, 15px);
+  }
+}
+.standings .rank {
+  gap: 9px;
+  padding: 8px 10px;
+  background: #e4f4ff;
+  border-radius: 15px;
+}
+.standings .self {
+  background: #fff7db;
+  box-shadow: inset 0 0 0 2px #ffcd58;
+}
+.standings .face {
+  width: 38px;
+}
+.standings .rank > div {
+  flex: 1;
+  min-width: 0;
+}
+.finalSum,
+.standings p {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.finalSum strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.finalSum small,
+.finalSum b {
+  white-space: nowrap;
+}
+.finalSum small:not(.risk) {
+  background: #ffdf89;
+  border-radius: 5px;
+  color: #894000;
+  padding: 0 4px;
+}
+.finalSum b {
+  font-size: 14px;
+}
+.standings p {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  font-variant-numeric: tabular-nums;
+}
+.standings p span {
+  white-space: nowrap;
+}
+@media (max-width: 374px), (max-height: 625px) {
+  .result .panelTitle {
+    min-height: 46px;
+    padding: 6px;
+  }
+  .result .pad {
+    padding: 10px 10px 14px;
+    gap: 10px;
+  }
+  .result .victory .art {
+    width: 50px;
+  }
+  .result .victory p {
+    font-size: 13px;
+  }
+  .standings {
+    gap: 6px;
+  }
+  .standings .rank {
+    padding: 6px;
+    gap: 6px;
+  }
+  .standings .face {
+    width: 30px;
+  }
+  .standings p {
+    gap: 0 6px;
+  }
+  .standings .finalSum b {
+    font-size: 13px;
+  }
+  .result .endActions {
+    gap: 7px;
+  }
+}
+@media (max-width: 400px) and (max-height: 625px) {
+  .result .challenges {
+    gap: 6px;
+  }
+  .result .stamp {
+    height: 54px;
+  }
+  .result .stamp > div {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .result .stamp h3 {
+    font-size: 20px;
+  }
 }
 @keyframes trophy {
   0% {
@@ -905,6 +1414,10 @@
 .quip .face {
   width: 34px;
 }
+.quip.damage {
+  padding-inline: 10px;
+  white-space: pre-line;
+}
 @keyframes chatLine {
   0% {
     transform: scale(0.78);
@@ -920,18 +1433,38 @@
     opacity: 0;
   }
 }
-@media (max-width: 1050px) and (min-aspect-ratio: 1/1) {
+/* 消息与股市共用一行。按钮宽度随语音、文字和屏幕变化，气泡只占余下的位置。 */
+@media (max-width: 1050px), (max-aspect-ratio: 999/1000) {
+  .noticeRow {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    position: absolute;
+    left: 0;
+    right: var(--mx);
+    padding-left: var(--mx);
+    pointer-events: none;
+  }
+  .comm {
+    position: static;
+    flex: none;
+    margin-left: auto;
+    pointer-events: auto;
+  }
   .quip {
-    left: calc(var(--mx) + var(--hud) + 28px);
-    top: calc(var(--top) + var(--d) + 14px);
-    translate: 0 0;
+    position: static;
+    translate: none;
+    min-width: 0;
   }
 }
-@media (max-aspect-ratio: 999/1000) {
-  .quip {
-    top: calc(var(--top) + 160px);
-    left: var(--mx);
-    translate: 0 0;
+@media (max-width: 1050px) and (min-aspect-ratio: 1/1) {
+  .noticeRow {
+    top: calc(var(--top) + var(--d) + 4dvh);
+    padding-left: calc(var(--mx) + var(--hud) + 20px);
+  }
+  /* 选路时这行正好压在 A、B 上。保留聊天入口和未读数，收起临时气泡。 */
+  .match:has(.forkChoice) .quip {
+    display: none;
   }
 }
 @media (max-width: 640px), (max-height: 550px) {
@@ -1024,11 +1557,35 @@
   margin-top: 5px;
 }
 .order .small {
-  width: 37px;
-  height: 37px;
+  width: 44px;
+  height: 44px;
 }
-.order b:last-child {
+.order > div {
   margin-left: auto;
+  text-align: right;
+}
+.order small,
+.market .equal small {
+  display: block;
+  font-size: 12px;
+}
+.market .equal button {
+  flex-direction: column;
+  font-size: 16px;
+  gap: 0;
+  padding: 2px 5px;
+  min-height: 56px;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.market .equal button:disabled {
+  background: #e9f0f5;
+  color: #546980;
+  border-color: #dbe6ef;
+  box-shadow: none;
+  opacity: 1;
+  filter: none;
+  text-shadow: none;
 }
 @media (max-aspect-ratio: 999/1000) {
   .comm .marketBtn {
@@ -1076,6 +1633,13 @@
   }
 }
 @media (max-width: 374px) {
+  .wealth .pad:has(.rank) {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .wealth .pad:has(.rank) > p {
+    font-size: 13px;
+  }
   .rank {
     gap: 7px;
   }
@@ -1092,7 +1656,7 @@
     font-size: 14px;
   }
 }
-@media (min-width: 595px) and (max-height: 560px) {
+@media (min-width: 480px) and (max-height: 560px), (min-aspect-ratio: 1/1) and (max-width: 479px) {
   .panel.market {
     width: min(730px, 96vw);
   }
@@ -1105,9 +1669,9 @@
   }
   .market .stack {
     display: grid;
-    grid-template-columns: 1.2fr 1fr;
+    grid-template-columns: 1.07fr 1fr;
     grid-template-rows: auto 1fr auto auto;
-    gap: 9px 18px;
+    gap: 8px 14px;
     align-items: center;
     padding: 16px;
   }
@@ -1126,11 +1690,123 @@
   .market .stack > *:not(.priceChart, .listings) {
     grid-column: 2;
   }
-  .market .btn,
-  .market .soft {
+}
+@media (max-height: 355px), (max-width: 374px) {
+  .market .stack {
+    gap: 7px 12px;
+    padding: 10px 12px;
+  }
+  .market .priceChart svg {
+    height: 56px;
+  }
+  .market p {
+    line-height: 1.35;
+  }
+  .market .wallet {
+    gap: 3px;
+  }
+}
+@media (max-height: 300px), (max-width: 539px) and (max-height: 515px) {
+  .market .stack {
+    gap: 4px 12px;
+    padding-block: 4px 8px;
+  }
+  .market .priceChart {
+    padding-block: 5px 3px;
+  }
+  .market .listings button {
+    gap: 0;
+    padding-block: 2px;
+  }
+  .market p {
+    line-height: 1.2;
+  }
+}
+@media (min-width: 480px) and (max-width: 539px) and (max-height: 560px), (min-aspect-ratio: 1/1) and (max-width: 479px) {
+  .market .stack {
+    grid-template-columns: 1fr 1.15fr;
+    padding-inline: 8px;
+    column-gap: 8px;
+  }
+  .market .priceChart {
+    padding-inline: 6px;
+  }
+  .market .row {
+    gap: 4px;
+  }
+  .order .small {
+    width: 40px;
+    height: 40px;
+  }
+  .market .wallet,
+  .market .order {
+    white-space: nowrap;
+  }
+}
+/* 窄横屏把每区的报价和持股放成两行，给右侧的交易金额和确认按钮留下整列。 */
+@media (min-aspect-ratio: 1/1) and (max-width: 479px) {
+  .market .stack {
+    grid-template-columns: minmax(0, 1fr) minmax(min(204px, 53vw), 1.18fr);
+    padding: 3px 5px 8px;
+    gap: 3px 6px;
+  }
+  .market .listings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: stretch;
+    gap: 4px;
+  }
+  .market .listings button {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    justify-items: center;
+    line-height: 1.18;
+    white-space: nowrap;
+    gap: 0;
+    padding: 2px 4px;
+  }
+  .market .listings b {
     font-size: 15px;
-    padding: 6px;
-    min-height: 40px;
+  }
+  .market .listings i {
+    width: 8px;
+    height: 8px;
+  }
+  .market .listings small:last-child {
+    grid-area: 2/1;
+  }
+  .market .listings span,
+  .market .row,
+  .market p {
+    font-size: 12px;
+  }
+  .market .wallet svg,
+  .market .wallet .art {
+    display: none;
+  }
+  .market .priceChart .row {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .market .priceChart svg {
+    height: 44px;
+  }
+  .market .equal button {
+    padding-inline: 0;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 419px) {
+  .market .order {
+    gap: 2px;
+  }
+  .market .listings i {
+    display: none;
+  }
+  .market .listings small,
+  .market .equal small {
+    font-size: 11px;
+  }
+  .market .listings button {
+    padding-inline: 1px;
   }
 }
 .postcard {
@@ -1142,6 +1818,17 @@
   border-radius: 20px;
   box-shadow: 0 3px 0 #a7d9f8;
   animation: pop 0.26s ease-out;
+}
+@media (max-height: 470px) and (min-aspect-ratio: 1/1) {
+  .visitInfo {
+    display: grid;
+    grid-template-columns: 35% 1fr;
+    gap: 6px 14px;
+  }
+  .visitInfo .postcard {
+    grid-row: 1 / span 4;
+    max-width: none;
+  }
 }
 .meet,
 .gifts {
@@ -1159,18 +1846,66 @@
   border-color: #ffda63;
   box-shadow: 0 3px #ebc054;
 }
-.gifts .shopLine .art {
+.giftArt {
+  display: grid;
+  place-items: center;
   width: 48px;
+  flex: none;
+  aspect-ratio: 1;
 }
-.gifts .shopLine svg {
+.giftArt .art {
+  grid-area: 1 / 1;
+  width: 100%;
+}
+.giftArt .art:not(:only-child) {
+  width: 74%;
+  transform: translate(-20%, -16%) rotate(-12deg);
+}
+.giftArt .art + .art {
+  transform: translate(20%, 16%) rotate(10deg);
+  filter: drop-shadow(-1px -1px 1px white);
+}
+.giftArt svg {
+  color: #047354;
+  background: #acffd0;
+  border: 2px solid white;
+  border-radius: 30%;
+  width: 88%;
+  height: 88%;
+  padding: 3px;
+}
+.gifts .shopLine > svg {
   margin-left: auto;
   stroke-width: 3;
 }
-.gifts .time {
-  display: inline-block;
-  font-size: 15px;
+.gifts .shopLine p span {
+  white-space: nowrap;
 }
-@media (min-width: 590px) and (max-height: 560px) {
+@media (min-width: 540px) and (max-height: 560px) {
+  .panel.guideShop {
+    width: min(540px, 95vw);
+  }
+  .guideShop .pad {
+    padding: 10px 16px;
+    gap: 7px;
+  }
+  .guideShop .shopLine {
+    padding: 5px 10px;
+    line-height: 1.25;
+  }
+  .guideShop .shopLine .art {
+    width: 38px;
+  }
+  .guideShop .soft {
+    min-height: 38px;
+    padding: 4px;
+  }
+  .guideShop .panelTitle {
+    min-height: 45px;
+    padding: 4px;
+  }
+}
+@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
   .panel.encounter {
     width: min(680px, 95vw);
   }
@@ -1197,6 +1932,66 @@
     padding: 4px;
   }
 }
+@media (max-height: 560px) and (max-width: 539px) {
+  .encounter .panelTitle {
+    min-height: 42px;
+    padding: 4px;
+  }
+  .meet {
+    padding: 8px 10px 12px;
+    gap: 8px;
+  }
+  .gifts {
+    gap: 8px;
+  }
+  .gifts p {
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .gifts .shopLine {
+    min-height: 58px;
+    padding: 5px;
+    gap: 4px;
+    line-height: 1.3;
+  }
+  .gifts .giftArt {
+    width: 40px;
+  }
+  .gifts .shopLine > svg {
+    width: 16px;
+  }
+}
+@media (min-width: 540px) and (max-height: 355px) {
+  .shopBudget {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .guideShop .pad {
+    padding-block: 6px;
+    gap: 5px;
+  }
+  .guideShop .shopLine {
+    padding-block: 3px;
+  }
+  .guideShop h3 {
+    margin-bottom: 0;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 355px) {
+  .meet .postcard {
+    max-width: 36%;
+  }
+}
+@media (min-width: 540px) and (max-height: 300px) {
+  .guideShop .pad {
+    padding-block: 3px;
+    gap: 3px;
+  }
+  .guideShop .shopLine {
+    padding-block: 1px;
+  }
+}
 .forkChoice {
   position: absolute;
   bottom: calc(var(--bottom) + 6px);
@@ -1210,8 +2005,11 @@
   justify-content: center;
   margin-bottom: 7px;
   font-size: 16px;
+  text-align: center;
+  text-wrap: balance;
 }
-.forkChoice button {
+.forkChoice .row button {
+  min-width: 0;
   background: color-mix(in srgb, var(--route) 12%, white);
   box-shadow: 0 3px var(--route);
   border: 2px solid var(--route);
@@ -1222,11 +2020,11 @@
   justify-content: flex-start;
   min-height: 59px;
 }
-.forkChoice button.preferred {
+.forkChoice .row button.preferred {
   outline: 3px solid #ffcf23;
   outline-offset: 1px;
 }
-.forkChoice button b {
+.forkChoice .row button b {
   color: white;
   display: grid;
   place-items: center;
@@ -1247,7 +2045,19 @@
 .forkChoice small span {
   display: block;
 }
-.forkChoice button svg {
+.rentOwner {
+  display: inline-flex;
+  flex: none;
+  vertical-align: middle;
+  border-radius: 50%;
+  outline: 2px solid;
+  margin-inline: 2px;
+}
+.rentOwner .face {
+  width: 18px;
+  box-shadow: none;
+}
+.forkChoice .row button svg {
   margin-left: auto;
   color: var(--route);
   width: 20px;
@@ -1264,13 +2074,13 @@
   .forkChoice .row {
     gap: 6px;
   }
-  .forkChoice button {
+  .forkChoice .row button {
     font-size: 14px;
     gap: 4px;
     padding: 5px;
     min-height: 50px;
   }
-  .forkChoice button b {
+  .forkChoice .row button b {
     width: 23px;
     height: 23px;
     font-size: 16px;
@@ -1278,11 +2088,14 @@
   .forkChoice small {
     font-size: 12px;
   }
-  .forkChoice button svg {
+  .rentOwner .face {
+    width: 16px;
+  }
+  .forkChoice .row button svg {
     display: none;
   }
 }
-@media (max-height: 560px) and (min-aspect-ratio: 1/1) {
+@media (min-width: 460px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
   .forkChoice {
     width: max-content;
     max-width: 96vw;
@@ -1294,10 +2107,37 @@
     font-size: 13px;
     margin-bottom: 0;
   }
-  .forkChoice button {
+  .forkChoice .row button {
     width: 178px;
     padding: 3px 6px;
     min-height: 41px;
+  }
+  /* 横屏同时显示倒计时和“看落点”时，在说明下方留一行，两条路线平分余下宽度。 */
+  @media (max-width: 639px) {
+    .forkChoice {
+      width: 96vw;
+      padding-inline: 7px;
+      gap: 8px;
+    }
+    .forkChoice h3 {
+      flex: 1 0 112px;
+      flex-wrap: wrap;
+      align-content: center;
+      row-gap: 3px;
+    }
+    .forkChoice h3 > span:first-child {
+      flex-basis: 100%;
+    }
+    .forkChoice h3 > span > span {
+      display: block;
+    }
+    .forkChoice .row {
+      flex: 0 1 362px;
+      min-width: 0;
+    }
+    .forkChoice .row button {
+      padding-inline: 4px;
+    }
   }
 }
 @media (max-aspect-ratio: 999/1000) and (max-height: 690px) {
@@ -1320,16 +2160,23 @@
   .person .face {
     width: 24px;
   }
-  .personName {
-    display: none;
+  .match:not(.practice) .personName {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+  .person .selfTag {
+    top: 13px;
   }
   .person .cash {
     margin-top: 3px;
     font-size: 12px;
   }
-  .comm,
-  .quip {
+  .noticeRow {
     top: calc(var(--top) + 110px);
+  }
+  .comm {
     --d: 36px;
   }
   .safe {
@@ -1345,10 +2192,21 @@
     bottom: calc(var(--bottom) + 98px);
   }
   .hand:has(> :nth-child(4)) .card {
-    width: 40px;
+    height: 44px;
   }
-  .actionBar .card {
-    max-width: 46px;
+  .hand:has(> :nth-child(4)) .card .art {
+    width: 24px;
+  }
+  .card span:last-child {
+    font-size: 11px;
+  }
+  .hand:not(:has(> :nth-child(4))) .card {
+    width: 54px;
+    height: 67px;
+    padding: 1px 0;
+  }
+  .hand:not(:has(> :nth-child(4))) .card .art {
+    width: 39px;
   }
 }
 .ledgerNav {
@@ -1385,6 +2243,7 @@
 .ledger h3 {
   font-size: 15px;
   margin: 6px 0;
+  overflow-wrap: anywhere;
 }
 .holding {
   background: #ddf4ff;
@@ -1402,6 +2261,9 @@
   font-weight: 600;
 }
 .holding p {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 5px;
   font-size: 12px;
 }
 .holding strong {
@@ -1443,6 +2305,9 @@
 .houseTop p {
   font-size: 14px;
 }
+.houseTop .risk {
+  display: inline-block;
+}
 .houseTop h3 {
   margin: 5px 0;
 }
@@ -1471,6 +2336,10 @@
 .previewLine {
   margin-top: 6px;
   justify-content: space-between;
+  gap: 4px;
+}
+.previewLine b small {
+  font-size: 12px;
 }
 .previewLine button,
 .previewLine small {
@@ -1481,34 +2350,91 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-@media (max-height: 550px) and (min-width: 585px) {
+@media (max-width: 479px) and (max-height: 540px) {
+  .property.stack,
+  .ledger.stack {
+    gap: 6px;
+  }
+  .ledger h3 {
+    margin: 0;
+  }
+  .ledger .ledgerNav button {
+    gap: 3px;
+    padding-block: 4px;
+  }
+}
+@media (max-height: 550px) and (min-width: 480px), (max-width: 479px) and (min-aspect-ratio: 1/1) {
   .panel:has(.property) {
     width: min(695px, 96vw);
   }
   .panel:has(.property) .panelTitle {
-    min-height: 48px;
+    min-height: 40px;
     padding: 3px;
   }
   .panel:has(.property) .close {
     --d: 35px;
   }
   .panel:has(.property) .pad {
-    padding: 18px;
+    padding: 8px 12px;
+    gap: 4px;
   }
   .property.stack {
     display: grid;
-    grid-template-columns: 1.11fr 1fr;
-    gap: 9px 22px;
+    grid-template-columns: 1fr minmax(260px, 1.12fr);
+    gap: 6px 18px;
+    align-items: center;
   }
   .houseTop {
-    grid-row: 1/6;
-    gap: 1px;
+    grid-row: 1/5;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    text-align: center;
+    padding: 4px;
+    gap: 2px;
+    line-height: 1.25;
+  }
+  .houseTop h3 {
+    justify-content: center;
+    margin: 0;
+    font-size: 16px;
+  }
+  .houseTop strong {
+    font-size: 13px;
+  }
+  .showHouse {
+    width: min(34dvh, 150px);
   }
   .property > *:not(.houseTop) {
     grid-column: 2;
   }
-  .property p {
+  .property .previewLine {
+    margin-top: 0;
+  }
+  .property .rents button {
+    padding: 4px 0;
+  }
+  .property .propertyActions {
+    gap: 5px;
+  }
+  .property p,
+  .property .previewLine,
+  .property .propertyActions button {
     font-size: 13px;
+  }
+  /* 看房和练习时没有交易操作。左栏可完整展示楼房，说明跟租金放在右边。 */
+  .property:has(.rents:last-child) .houseTop {
+    display: contents;
+    text-align: left;
+  }
+  .property:has(.rents:last-child) .showHouse {
+    grid-row: 1/4;
+    width: min(100%, 53dvh);
+    justify-self: center;
+  }
+  .property:has(.rents:last-child) .houseTop h3 {
+    justify-content: flex-start;
   }
 }
 .report.stack {
@@ -1530,10 +2456,13 @@
 .curve svg {
   display: block;
   width: 100%;
+  touch-action: pan-y;
+  cursor: ew-resize;
 }
 .curve input {
   display: block;
   width: 86%;
+  height: 28px;
   margin: 0 2% 0 12%;
   padding: 0;
   background: transparent;
@@ -1570,11 +2499,65 @@
   flex: 1;
 }
 
+button.quip.receipt {
+  pointer-events: auto;
+  animation: pop 0.18s;
+  padding: 5px 8px 5px 12px;
+  gap: 4px;
+  text-align: left;
+  border-radius: 16px;
+  background: #fff7df;
+  border-color: #ffda7c;
+  font-size: 14px;
+}
+.receipt small,
+.saleImpact small {
+  display: block;
+  font-size: 13px;
+  color: #815125;
+}
+.saleImpact summary {
+  cursor: pointer;
+}
+.saleImpact summary span {
+  display: inline-block;
+  vertical-align: middle;
+}
+.saleImpact .log {
+  margin-top: 12px;
+  gap: 6px;
+}
 button.quip.peek {
   pointer-events: auto;
   background: #e7fbff;
   animation-duration: 3.8s;
   max-width: min(370px, 30vw);
+}
+@media (prefers-reduced-motion: reduce) {
+  /* 骰子与收支只显示静止的结果。保留原来停留的时间，结束时立即收起。 */
+  .toss,
+  .delta {
+    animation-name: holdResult;
+    animation-timing-function: step-end;
+  }
+  .toss {
+    animation-duration: 0.57s !important;
+  }
+  .delta {
+    animation-duration: 1.35s !important;
+    top: 0;
+    font-size: clamp(14px, 1.3vw, 19px);
+    transform: translate(-50%, -55%);
+  }
+  @keyframes holdResult {
+    to {
+      visibility: hidden;
+    }
+  }
+  /* 提示由对局计时移除。跳过动画，避免停在透明的最后一帧时仍能点开聊天。 */
+  .quip {
+    animation-name: none;
+  }
 }
 .peek > span:last-child {
   overflow: hidden;
@@ -1590,81 +2573,119 @@ button.quip.peek {
     max-width: 38vw;
   }
 }
-@media (max-aspect-ratio: 999/1000) {
+@media (max-aspect-ratio: 999/1000), (max-width: 570px) {
+  button.quip.receipt,
+  .receipt small {
+    font-size: 12px;
+  }
   button.quip.peek {
-    max-width: calc(100vw - 164px);
+    max-width: min(70vw, 400px);
   }
   .peek b {
     display: none;
   }
 }
-@media (min-width: 578px) and (max-height: 540px) {
-  .panel.result,
-  .panel.wealth:has(.report),
+@media (min-width: 480px) and (max-height: 540px), (min-aspect-ratio: 1/1) and (max-height: 540px) {
   .panel.roomTalk {
     width: min(725px, 96vw);
   }
-  :is(.result, .wealth, .roomTalk) .panelTitle {
+  :is(.wealth, .roomTalk) .panelTitle {
     min-height: 40px;
     padding: 4px 52px;
   }
-  :is(.result, .wealth, .roomTalk) .panelTitle h2 {
+  :is(.wealth, .roomTalk) .panelTitle h2 {
     font-size: 19px;
   }
-  :is(.result, .wealth, .roomTalk) .panelTitle .close {
+  :is(.wealth, .roomTalk) .panelTitle .close {
     --d: 33px;
   }
-  :is(.result, .wealth, .roomTalk) .pad {
+  :is(.wealth, .roomTalk) .pad {
     padding: 10px 16px 13px;
     gap: 8px;
   }
-  :is(.result, .wealth) .tabs {
+}
+@media (min-width: 480px) and (max-height: 540px) {
+  .wealth .tabs {
     min-height: 35px;
   }
-  .result .endActions {
-    flex-direction: row;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
+  .panel.wealth {
+    width: min(610px, 96vw);
   }
-  .endActions > * {
-    flex: 1;
-  }
-  .endActions .btn,
-  .endActions .soft {
-    margin: 0;
-    padding: 4px 6px;
-    min-height: 36px;
+  .wealth .pad {
+    padding-block: 6px;
+    gap: 5px;
     font-size: 14px;
   }
-  .result .victory {
-    display: flex;
+  .wealth .rank .face {
+    width: 33px;
+  }
+  .wealth .rank > div {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr minmax(170px, 44%);
     align-items: center;
-    justify-content: center;
-    gap: 12px;
+    gap: 0 6px;
+  }
+  .wealth .rank strong {
+    grid-row: 1 / 3;
+  }
+  .ledger.stack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .ledger > :not(.holding) {
+    grid-column: 1/-1;
+  }
+  .ledger h3 {
+    margin: 0;
+  }
+  .ledger .ledgerNav button {
+    flex-direction: row;
+    padding: 4px;
+  }
+  .ledger .face {
+    width: 29px;
+  }
+  .holding {
+    gap: 4px;
+    padding: 6px;
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .holding svg {
+    display: none;
+  }
+  .panel.wealth:has(.report),
+  .panel.result {
+    width: min(725px, 96vw);
+  }
+  .wealth:has(.report) .panelTitle,
+  .result .panelTitle {
+    min-height: 40px;
+    padding: 4px;
+  }
+  .wealth:has(.report) .panelTitle h2,
+  .result .panelTitle h2 {
+    font-size: 19px;
+  }
+  .wealth:has(.report) .tabs,
+  .result .tabs {
+    min-height: 35px;
   }
   .result .victory .art {
     width: 45px;
   }
-  .result .victory p {
-    font-size: 13px;
+  .wealth:has(.report) .pad,
+  .result .pad {
+    padding: 6px 10px 10px;
+    gap: 5px;
   }
-  .result .pad:has(.victory) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 19px;
-  }
-  .result .pad:has(.victory) :is(.victory, .tabs, .endActions) {
-    grid-column: span 2;
+  .result .standings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .result .rank {
-    background: #e3f5ff;
-    border-radius: 17px;
-    padding: 5px 10px;
-    gap: 8px;
-  }
-  .result .rank .face {
-    width: 32px;
+    padding: 5px 6px;
   }
   .result .rank b,
   .result .rank strong {
@@ -1673,20 +2694,14 @@ button.quip.peek {
   .result .rank p {
     font-size: 11px;
   }
-  .result .challenges p {
-    grid-column: 2;
-  }
-  .result .challenges .stamp {
-    grid-row: 1/6;
-  }
   .report.stack {
     display: grid;
     align-items: center;
     gap: 5px 18px;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .report .curve {
-    grid-row: 2/5;
+    grid-row: 2/6;
   }
   .report .ledgerNav {
     grid-row: 1/3;
@@ -1717,34 +2732,269 @@ button.quip.peek {
     padding: 4px;
     gap: 0;
   }
+  .result .challenges p {
+    grid-column: 1;
+    grid-row: 4;
+  }
+}
+@media (min-width: 480px) and (max-height: 540px), (min-aspect-ratio: 1/1) and (max-height: 540px) {
   .roomTalk .chat {
-    min-height: 215px;
+    height: clamp(190px, 100dvh - 105px, 300px);
+    min-height: 0;
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px 14px;
+    grid-template-columns: minmax(min(220px, 100% - 146px), 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto auto;
+    gap: 6px 10px;
   }
   .roomTalk .peers {
     grid-column: 1;
-    grid-row: 1/5;
+    grid-row: 1/4;
+    overflow: auto;
   }
   .roomTalk .messages {
     height: auto;
-    max-height: 158px;
+    min-height: 0;
+    padding: 4px 8px;
+    font-size: 14px;
+    line-height: 1.4;
   }
-  .roomTalk .chat > *:not(.peers) {
+  .roomTalk .chat > *:not(.peers, form) {
     grid-column: 2;
   }
   .roomTalk .chat form {
+    /* 给草稿留一整行，收到新消息时也能看清正在打的字。 */
+    grid-column: 1/-1;
+    grid-row: 4;
     --d: 38px;
+    gap: 6px;
+  }
+  .roomTalk .peer {
+    min-height: 33px;
+  }
+  .roomTalk .peer .face {
+    width: 26px;
+  }
+  .roomTalk .chat input {
+    min-height: 38px;
+    padding-block: 3px;
+  }
+  .roomTalk .small {
+    min-width: 31px;
+    min-height: 31px;
+  }
+}
+@media (max-width: 479px) and (max-height: 540px) and (max-aspect-ratio: 999/1000) {
+  .roomTalk .chat {
+    height: calc(100dvh - var(--top) - var(--bottom) - 104px);
+    gap: 6px;
+  }
+  .roomTalk .peer {
+    min-height: 38px;
+  }
+  .roomTalk .messages {
+    min-height: 54px;
+  }
+}
+@media (min-width: 480px) and (max-width: 549px) and (max-height: 540px), (min-aspect-ratio: 1/1) and (max-width: 479px) {
+  .roomTalk .pad {
+    padding-inline: 8px;
+  }
+  .roomTalk .quickChat {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 3px;
   }
+  .roomTalk .quickChat .soft {
+    padding-block: 2px;
+    min-height: 28px;
+    font-size: 12px;
+  }
+  .roomTalk .peer {
+    font-size: 12px;
+    gap: 2px;
+  }
+  .roomTalk .peer > svg {
+    width: 14px;
+  }
+  .roomTalk .peer .face {
+    width: 24px;
+  }
+  .roomTalk .peer .you {
+    width: 44px;
+  }
+}
+@media (min-width: 550px) and (max-height: 540px) {
   .roomTalk .peer {
     gap: 4px;
     font-size: 13px;
   }
-  .roomTalk .peer .small {
-    min-width: 31px;
-    min-height: 31px;
+  .roomTalk .quickChat .soft {
+    font-size: 13px;
+  }
+}
+
+@media (max-height: 355px), (max-width: 374px), (max-width: 479px) and (max-height: 540px) {
+  .report.stack {
+    gap: 5px 14px;
+    line-height: 1.25;
+  }
+  .report .curve {
+    padding: 4px;
+  }
+  .report .ledgerNav button {
+    gap: 2px;
+    padding: 3px 1px;
+    font-size: 12px;
+  }
+  .report .ledgerNav .face {
+    width: 26px;
+  }
+  .report h3 {
+    font-size: 14px;
+    margin: 0;
+  }
+  .report p {
+    font-size: 12px;
+  }
+  .reportTotals span {
+    flex-direction: row;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 4px 0;
+    font-size: 12px;
+    gap: 2px;
+  }
+  .report .reportTotals span b {
+    font-size: 13px;
+  }
+}
+@media (max-height: 625px) {
+  .result .endActions {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .endActions > button {
+    flex: 1;
+    white-space: nowrap;
+  }
+  .endActions .postChat {
+    flex: 1 0 clamp(118px, 39vw, 205px);
+    gap: 6px;
+  }
+  .endActions .btn,
+  .endActions .soft {
+    margin: 0;
+    padding: 3px;
+    min-height: 36px;
+    font-size: 14px;
+    line-height: 1.15;
+  }
+}
+@media (max-height: 355px), (max-width: 479px) and (max-height: 540px) {
+  .report .curve {
+    width: min(100%, 230px);
+    padding-block: 2px;
+    justify-self: center;
+    align-self: center;
+  }
+  .result .pad {
+    gap: 4px;
+    padding-block: 3px 5px;
+  }
+  .result .panelTitle {
+    min-height: 36px;
+    padding-block: 3px;
+  }
+  .result .victory .art {
+    width: 36px;
+  }
+  .result .victory h3 {
+    font-size: 16px;
+  }
+}
+@media (min-width: 480px) and (max-height: 355px) {
+  .result .rank {
+    padding: 4px;
+    gap: 4px;
+  }
+  .result .challenges .objective {
+    padding: 4px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@media (min-width: 480px) and (max-height: 305px) {
+  .wealth .pad:has(.ledger),
+  .wealth .pad:has(.rank) {
+    padding-block: 3px;
+    gap: 2px;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+  .wealth .rank {
+    gap: 7px;
+  }
+  .wealth .rank p {
+    line-height: 1.2;
+  }
+  .wealth .rank strong {
+    font-size: 13px;
+  }
+  .wealth .rank .face {
+    width: 30px;
+  }
+  .ledger.stack {
+    gap: 4px;
+  }
+  .ledger .holding {
+    padding: 4px;
+  }
+  .ledger .face {
+    width: 24px;
+  }
+  .ledger h3 {
+    font-size: 14px;
+  }
+  .result .report .curve {
+    width: min(100%, 200px);
+    padding-block: 1px;
+  }
+  .result .pad,
+  .result .report,
+  .result .challenges {
+    row-gap: 2px;
+    line-height: 1.15;
+  }
+  .result .victory .art {
+    width: 32px;
+  }
+  .result .rank,
+  .result .challenges .objective {
+    padding-block: 2px;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 305px) {
+  .property .showHouse {
+    width: 29dvh;
+  }
+  .property.stack {
+    row-gap: 4px;
+    line-height: 1.3;
+  }
+  .property .rents button {
+    line-height: 1.3;
+  }
+  .property .saleImpact {
+    line-height: 1.35;
+  }
+}
+@media (max-width: 479px) and (max-height: 625px) {
+  .endActions .btn,
+  .endActions .soft {
+    min-height: 42px;
+  }
+  .postChat .soft svg {
+    display: none;
   }
 }
 
@@ -1810,7 +3060,7 @@ button.quip.peek {
   min-width: 0;
 }
 .locateInfo b,
-.locateInfo small {
+.locateInfo small span {
   display: block;
   white-space: nowrap;
   overflow: hidden;
@@ -1821,6 +3071,9 @@ button.quip.peek {
   flex: none;
 }
 .locateInfo small {
+  display: flex;
+  gap: 6px;
+  white-space: nowrap;
   color: #476989;
   font-size: 0.85em;
   margin-top: 2px;
@@ -1835,6 +3088,14 @@ button.quip.peek {
   padding: 0;
   width: 44px;
   min-height: 44px;
+}
+.locateBar .myTurn {
+  left: auto;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  padding: 5px 9px;
+  min-height: 36px;
+  font-size: 14px;
 }
 @media (max-width: 580px) {
   .locateBar {
@@ -1852,7 +3113,7 @@ button.quip.peek {
   .locateBar .btn {
     padding: 4px 9px;
   }
-  .locateBar .time {
+  .locateBar > .time {
     position: absolute;
     bottom: calc(100% + 8px);
     right: 20px;
@@ -1919,9 +3180,22 @@ button.quip.peek {
   box-shadow: 0 2px #b7d8f5;
 }
 .rollPlan .targetGrid .guided {
+  scroll-margin-block: 3px;
   background: #fff9d7;
   border-color: #ffbf36;
   box-shadow: 0 2px #ec9e10;
+}
+.rollPlan .targetGrid .readOnly {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #edf7ff;
+  border-color: transparent;
+  box-shadow: none;
+}
+.rollPlan .targetGrid .soft:only-child {
+  grid-column: 1 / -1;
 }
 .rollPlan .blockedRoll {
   display: flex;
@@ -1947,6 +3221,9 @@ button.quip.peek {
   align-items: center;
   color: #0d4274;
 }
+.rollPlan .soft span:has(.rentOwner) {
+  gap: 5px;
+}
 .rollPlan .soft span b {
   border-radius: 8px;
   padding: 2px 7px;
@@ -1954,13 +3231,37 @@ button.quip.peek {
   color: white;
   font-size: 13px;
 }
+.rollPlan .soft span:has(.pointRange) {
+  gap: 3px;
+}
+.rollPlan .soft span .pointRange {
+  padding-inline: 4px;
+  font-size: 12px;
+}
 .rollPlan .targetGrid small {
   color: #3a6084;
   font-size: 13px;
   text-wrap: balance;
 }
+.rollPlan small bdi,
+.forkChoice small bdi {
+  display: inline-block;
+  max-width: 100%;
+}
 .rollPlan .targetGrid small + small {
   color: #0b628d;
+}
+.forkPlan {
+  display: flex;
+  flex-wrap: wrap;
+}
+.forkPlan .soft {
+  flex: 1 1 44%;
+}
+.forkPlan .soft span {
+  flex-wrap: wrap;
+  justify-content: center;
+  white-space: nowrap;
 }
 .risk {
   color: #bb3a24;
@@ -1975,6 +3276,53 @@ button.quip.peek {
 }
 .saleImpact span {
   display: block;
+}
+@media (max-width: 400px), (max-height: 550px) {
+  .property .saleImpact {
+    padding: 6px 9px;
+    font-size: 13px;
+  }
+  .property .previewLine,
+  .property .previewLine small,
+  .property .previewLine button {
+    font-size: 13px;
+  }
+}
+@media (max-width: 479px) and (min-aspect-ratio: 1/1) {
+  .property.stack {
+    grid-template-columns: minmax(0, 1fr) minmax(206px, 1.4fr);
+    gap: 4px 12px;
+  }
+  .property .showHouse {
+    width: min(100%, 27dvh);
+  }
+  .property .rents {
+    gap: 3px;
+  }
+  .property .rents b {
+    font-size: 15px;
+  }
+  .property .saleImpact,
+  .property .houseTop p {
+    padding-inline: 4px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .property .houseTop strong,
+  .property .propertyActions button,
+  .property .previewLine :is(button, small, b) {
+    font-size: 12px;
+  }
+  .property .propertyActions button {
+    padding-inline: 4px;
+  }
+  .property .propertyActions svg {
+    display: none;
+  }
+  .property .propertyActions button,
+  .property .previewLine :is(button, small) {
+    white-space: nowrap;
+  }
 }
 @media (max-width: 430px), (max-height: 560px) {
   .rollPlan .pad {
@@ -1994,18 +3342,29 @@ button.quip.peek {
   }
 }
 @media (max-width: 370px), (max-height: 570px) {
+  .banner:has(.peekSteps) {
+    gap: 4px;
+  }
   .peekSteps svg,
   .banner:has(.peekSteps) i {
     display: none;
   }
 }
-@media (min-width: 550px) and (max-height: 560px) {
+@media (min-width: 480px) and (max-height: 560px) {
+  .forkPlan .soft {
+    flex-basis: 30%;
+  }
   .panel.rollPlan {
     width: min(760px, 96vw);
   }
   .rollPlan .targetGrid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(22%, 1fr));
   }
+  .rollPlan .targetGrid:has(.pointRange) {
+    grid-template-columns: repeat(auto-fit, minmax(max(134px, 22%), 1fr));
+  }
+}
+@media (max-height: 355px), (min-width: 480px) and (max-height: 560px) {
   .rollPlan .panelTitle {
     min-height: 46px;
     padding-block: 4px;
@@ -2015,16 +3374,102 @@ button.quip.peek {
   }
 }
 @media (min-width: 550px) and (max-height: 355px) {
+  .banner:has(.time) {
+    font-size: 12px;
+    text-wrap: balance;
+  }
+  .banner:has(.time) .peekSteps {
+    padding-inline: 7px;
+  }
+}
+@media (max-height: 355px), (max-width: 430px) and (max-height: 540px) {
   .rollPlan .pad {
-    padding: 7px 9px 10px;
-    gap: 5px;
+    padding: 6px 9px 8px;
+    gap: 4px;
+  }
+  .rollPlan .targetGrid {
+    row-gap: 5px;
   }
   .rollPlan .targetGrid .soft {
-    padding-block: 4px;
+    padding-block: 3px;
     min-height: 54px;
     font-size: 14px;
+    line-height: 1.3;
+    gap: 1px;
+  }
+  .rollPlan .soft span b {
+    padding-block: 1px;
   }
   .rollPlan p {
     font-size: 13px;
+  }
+}
+@media (min-width: 480px) and (max-width: 549px) and (max-height: 560px) {
+  .rollPlan .pad {
+    padding: 4px 6px 6px;
+    gap: 2px;
+  }
+  .rollPlan .targetGrid {
+    gap: 4px;
+  }
+  .rollPlan .targetGrid .soft {
+    padding: 2px;
+    line-height: 1.2;
+  }
+  .rollPlan .targetGrid .soft span {
+    gap: 3px;
+    font-size: 13px;
+  }
+  .rollPlan .soft span b {
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}
+/* 横屏等待掷骰时，将倒计时放在“看落点”上方。更窄时让提示单独占一行。 */
+@media (min-aspect-ratio: 1/1) and (max-width: 520px) {
+  .banner:has(.peekSteps) {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-items: center;
+    gap: 2px 4px;
+    padding: 4px;
+    border-radius: 20px;
+    text-wrap: balance;
+  }
+  .banner:has(.time) > span:not(.time) {
+    grid-row: 1 / 3;
+  }
+}
+/* 速度切换时保留同样大小的触控区，避免把地图名和回合数挤掉。 */
+@media (max-width: 389px), (min-aspect-ratio: 1/1) and (max-width: 459px) {
+  .speed {
+    width: 42px;
+  }
+  .speed svg {
+    display: none;
+  }
+  .speed.fastBots {
+    flex-direction: column;
+    gap: 0;
+    font-size: 13px;
+    line-height: 1.05;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 459px) {
+  .banner:has(.peekSteps) > span:not(.time) {
+    grid-row: 1;
+    grid-column: 1 / -1;
+  }
+  .banner .peekSteps {
+    padding-inline: 6px;
+  }
+  .banner:not(:has(.time)) .peekSteps {
+    grid-column: 1 / -1;
+  }
+  .banner:has(.time):not(:has(.peekSteps)) {
+    flex-wrap: wrap;
+    gap: 1px 4px;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
   }
 }

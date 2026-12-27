@@ -2,6 +2,7 @@ import * as T from 'three'
 import type { Game } from '../shared/game.ts'
 import { colors, type Tile } from '../shared/world.ts'
 import type { Tools } from './models.ts'
+import { collectedRent } from './forecast.ts'
 
 // 每一盏灯使用同一张渐变，集合到一次绘制中。
 export type WindowLight = { x: number; y: number; z: number; size: number; color: string }
@@ -117,8 +118,10 @@ export function guide(s: Tools, world: T.Scene, tiles: Tile[]) {
   const arrows = new T.Object3D()
   let points: number[] = []
   return {
-    set(steps: number[]) {
+    set(steps: number[], limit: number) {
       points = steps
+      // 旗帜保留玩家选的终点，金色箭头只画到本段能走到的位置。
+      trail.count = limit
       group.visible = steps.length > 1
       if (!group.visible) return
       const { x, z } = tiles[steps.at(-1)!]
@@ -130,7 +133,6 @@ export function guide(s: Tools, world: T.Scene, tiles: Tile[]) {
       flag.visible = !atFork
       flag.rotation.y = angle
       flag.position.y = reduced ? 0.165 : 0.173 + 0.024 * Math.sin(3.6 * t)
-      trail.count = points.length - 1
       for (let i = 0; i < trail.count; i++) {
         const a = tiles[points[i]],
           b = tiles[points[i + 1]]
@@ -169,11 +171,15 @@ export function currency(s: Tools, world: T.Scene) {
       const changes = g.events.filter((e) => e.seq === g.seq)
       recipient = changes.find((e) => e.recipient !== undefined)?.recipient ?? -1
       donors = []
+      if (recipient >= 0) {
+        show = !g.players[g.turn].out || !!collectedRent(g, previous, recipient)
+        return
+      }
       if (previous && changes.some((e) => e.played?.key === 'magnet')) {
         donors = previous.players.flatMap((p, i) => (p.cash > g.players[i].cash ? [i] : []))
         recipient = g.turn
       }
-      show = donors.length > 0 || changes.some((e) => e.recipient !== undefined || e.kind === 'coin')
+      show = donors.length > 0 || changes.some((e) => e.kind === 'coin')
     },
     render(elapsed: number, g: Game, actors: T.Group[], angle: number, tilt: number) {
       cash.visible = show && elapsed < 1070

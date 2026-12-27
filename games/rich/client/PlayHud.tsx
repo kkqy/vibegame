@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { colors } from '../shared/world.ts'
 import { priceText } from '../shared/game.ts'
 import { Art } from './ui.tsx'
 
-export function Dice({ roll }: { roll: number[] }) {
+export function Dice({ roll, speed = 1 }: { roll: number[]; speed?: number }) {
+  const dice = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    // 直接调播放速度。改动画总时长会让已经落定的骰子重新出现。
+    for (const animation of dice.current!.getAnimations({ subtree: true })) {
+      if (animation.playState !== 'finished') animation.updatePlaybackRate(speed)
+    }
+  }, [speed])
   // 每行是落定时的正面、右面和顶面。另三面依次与之相对。
   const orientations = [
     [1, 2, 3],
@@ -15,7 +22,7 @@ export function Dice({ roll }: { roll: number[] }) {
   ]
   const points = [[5], [1, 9], [1, 5, 9], [1, 3, 7, 9], [1, 3, 5, 7, 9], [1, 3, 4, 6, 7, 9]]
   return (
-    <div className="toss" aria-label={'掷出 ' + roll.join(' 和 ') + ' 点'}>
+    <div ref={dice} className="toss" aria-label={'掷出 ' + roll.join(' 和 ') + ' 点'}>
       {roll.map((v, i) => (
         <div className="die" key={i}>
           {[...orientations[v - 1], ...orientations[v - 1].map((face) => 7 - face)].map((n, j) => (
@@ -36,13 +43,13 @@ export function Dice({ roll }: { roll: number[] }) {
     </div>
   )
 }
-export function Balance({ cash }: { cash: number }) {
+export function Balance({ cash, sold = false }: { cash: number; sold?: boolean }) {
   const previous = useRef(cash)
   const [change, set] = useState(0)
   useEffect(() => {
-    set(cash - previous.current)
+    set(sold ? 0 : cash - previous.current)
     previous.current = cash
-  }, [cash])
+  }, [cash, sold])
   return (
     <>
       <Art i={12} />

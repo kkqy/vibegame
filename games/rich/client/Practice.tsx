@@ -32,6 +32,7 @@ export default function Practice({
   single: () => void
 }) {
   const [g, set] = useState(firstTrip)
+  const [attempt, restart] = useState(0)
   const [detail, inspect] = useState(-1)
   const [talking, say] = useState(-1)
   const [me, friend] = g.players
@@ -54,6 +55,7 @@ export default function Practice({
   }
   function retry() {
     inspect(-1)
+    restart((n) => n + 1)
     set(firstTrip())
   }
 
@@ -119,7 +121,7 @@ export default function Practice({
         fast={fast}
         speed={1}
         follow
-        reset={0}
+        reset={attempt}
         frameArea={fork || forSale || g.phase === 'next' || focus}
         tile={pick}
         spot={focus ? home : -1}
@@ -138,7 +140,7 @@ export default function Practice({
           <RotateCcw />
         </button>
       </header>
-      <div className="score">
+      <div className="score" key={attempt}>
         {g.players.map((v, i) => (
           <div
             key={v.id}

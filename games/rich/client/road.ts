@@ -90,17 +90,19 @@ export function paint(ctx: CanvasRenderingContext2D, g: Game, i: number, me: num
   if (kind === 'land') {
     const owned = l.level !== 0
     const price = String(owned ? rent(g, i) : cost(g, i, g.players[me]))
-    ctx.fillStyle = owned ? '#ffffff' : '#34455e'
-    ctx.font = '900 ' + (price.length > 3 ? 54 : 65) + 'px sans-serif'
+    ctx.font = '900 74px sans-serif'
     if (owned) {
       ctx.shadowColor = '#20385b66'
       ctx.shadowBlur = 4
       ctx.shadowOffsetY = 4
-      for (let j = 0; j < l.level; j++) star('#fff56c', 96 + 30 * (j - (l.level - 1) / 2), 56, 15.5)
+      for (let j = 0; j < l.level; j++) star('#fff56c', 96 + 30 * (j - (l.level - 1) / 2), 51, 15.5)
+      ctx.shadowColor = 'transparent'
+      ctx.strokeStyle = '#172849'
+      ctx.lineWidth = 12
+      ctx.strokeText(price, 96, 111, 139)
     }
-    if (owned) ctx.fillStyle = '#fff'
-    ctx.fillText(price, 96, owned ? 113 : 98, 128)
-    ctx.shadowColor = 'transparent'
+    ctx.fillStyle = owned ? '#ffffff' : '#263953'
+    ctx.fillText(price, 96, owned ? 111 : 98, 139)
   } else if (kind === 'start') {
     for (let j = 0; j < 8; j++) box(j % 2 ? '#fffde1' : '#413b5e', 48 + j * 12, 41, 12, 14)
     ctx.font = '1000 55px sans-serif'
