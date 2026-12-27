@@ -53,6 +53,8 @@ type player struct {
 	Gone      bool     `json:"gone"`
 	Dir       int      `json:"dir"`
 	Queued    int      `json:"queued"`
+	Ack       int      `json:"ack"`
+	AckTick   int      `json:"ackTick"`
 	Cards     []string `json:"cards"`
 	Options   []string `json:"options"`
 	Chosen    bool     `json:"chosen"`
@@ -176,6 +178,11 @@ func (a *actor) walk(now, to, duration int) {
 	a.To, a.Start, a.Until = to, now, now+duration
 }
 func (p *player) has(card string) bool { return p != nil && slices.Contains(p.Cards, card) }
+func (p *player) resetInput() {
+	p.Dir, p.Queued = -1, -1
+	p.Ack, p.AckTick = 0, 0
+}
+
 func bonus(cond bool) int {
 	if cond {
 		return 1
@@ -228,7 +235,7 @@ func (g *game) startFloor() {
 		active++
 		p.stand(corners[i])
 		p.Face, p.Inv, p.Dash, p.DashFX, p.CharmAt = 2, g.Started+ticks, 0, 0, 0
-		p.Dir, p.Queued = -1, -1
+		p.resetInput()
 		p.Options, p.Chosen, p.Rerolled = []string{}, false, false
 		if pvp {
 			p.HP, p.BaseScore, p.Shield, p.Speed, p.Fire, p.Capacity = p.MaxHP, p.Score, 0, 0, 2, 2

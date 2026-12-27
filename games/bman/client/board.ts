@@ -1,16 +1,19 @@
 import { cats } from '../shared/content.ts'
-import { W, H, floorX, floorY, type Game, type Actor, type Enemy, type Player, type Event, type Fire } from '../shared/world.ts'
+import { W, H, floorX, floorY, type Game, type Enemy, type Player, type Event, type Fire } from '../shared/world.ts'
 import { alerts, dangerous, exchangeAt } from '../shared/combat.ts'
 import { trail, vehicle } from './vehicles.ts'
 import { sprite } from './art.ts'
 import { ambience, landscape, objects, tiles } from './terrain.ts'
 import { prefs } from './sound.ts'
+import { cellAt, pose, type Pose } from './motion.ts'
+import type { remoteMotion } from './remote.ts'
 
 const size = 32
 const px = (c: number) => floorX(c) * size
 const py = (c: number) => floorY(c) * size
 
 type Context = CanvasRenderingContext2D
+type RenderTime = { tick: number, cycle: number }
 function block(ctx: Context, x: number, y: number, w: number, h: number, color: string) {
   ctx.fillStyle = color
   ctx.fillRect(Math.round(x), Math.round(y), w, h)
@@ -49,35 +52,34 @@ function flame(ctx: Context, f: Fire, t: number, danger: boolean) {
   }
 }
 
-function position(a: Actor, t: number) {
-  const fraction = a.until === 0 ? 1 : Math.max(0, Math.min(1, (t - a.start) / (a.until - a.start)))
-  return [Math.round(px(a.cell) + (px(a.to) - px(a.cell)) * fraction) + 16,
-    Math.round(py(a.cell) + (py(a.to) - py(a.cell)) * fraction) + 16]
+function position(at: Pose) {
+  return [Math.round(at.x * size) + 16, Math.round(at.y * size) + 16]
 }
 
-function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean, danger = false) {
-  const [x, y] = position(p, t)
+function player(ctx: Context, p: Player, at: Pose, time: RenderTime, me: boolean, count: boolean, danger = false) {
+  const { tick: t, cycle } = time
+  const [x, y] = position(at)
   const color = cats[p.cat].color
-  const walking = t < p.until
-  const frame = !walking ? 0 : 1 + Math.floor(t / 4) % 2
-  const bob = walking ? Math.round(2 * Math.abs(Math.sin(t * .75))) : Math.round(Math.sin(t * .16))
+  const { walking, face } = at
+  const frame = !walking ? 0 : 1 + Math.floor(cycle / 4) % 2
+  const bob = walking ? Math.round(2 * Math.abs(Math.sin(cycle * .75))) : Math.round(Math.sin(cycle * .16))
   shade(ctx, x, y + 12, 25)
   if (!p.vehicle && p.dashFx > t) {
     ctx.globalAlpha = .5
-    const dx = [0, 1, 0, -1][p.face], dy = [-1, 0, 1, 0][p.face]
+    const dx = [0, 1, 0, -1][face], dy = [-1, 0, 1, 0][face]
     for (let i = 1; i <= 3; i++) block(ctx, x - dx * 9 * i, y - dy * 9 * i, 10, 8, '#c6ffff')
     ctx.globalAlpha = 1
   }
-  if (p.inv > t && !count && Math.floor(t / 3) % 2 === 0) ctx.globalAlpha = .78
+  if (p.inv > t && !count && Math.floor(cycle / 3) % 2 === 0) ctx.globalAlpha = .78
   if (p.vehicle) {
     ctx.save()
     ctx.translate(x, y + 3)
-    if (walking || p.dashFx > t) trail(ctx, p.vehicle, p.face, t, p.dashFx > t)
-    const rider = sprite('cat-' + p.cat + '-' + p.face + '-0')
+    if (walking || p.dashFx > t) trail(ctx, p.vehicle, face, cycle, p.dashFx > t)
+    const rider = sprite('cat-' + p.cat + '-' + face + '-0')
     ctx.drawImage(rider, 0, 0, 80, 68, -12, -23 - bob, 24, 23)
-    vehicle(ctx, p.vehicle, p.face, frame % 2)
+    vehicle(ctx, p.vehicle, face, frame % 2)
     ctx.restore()
-  } else draw(ctx, 'cat-' + p.cat + '-' + p.face + '-' + frame, x, y - 3 - bob, 32, 34)
+  } else draw(ctx, 'cat-' + p.cat + '-' + face + '-' + frame, x, y - 3 - bob, 32, 34)
   ctx.globalAlpha = 1
   if (p.shield) {
     ctx.beginPath()
@@ -86,7 +88,7 @@ function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean,
     ctx.arc(x, y - 2, 16.5, 0, 2 * Math.PI)
     ctx.stroke()
   }
-  const dy = y - 31 + Math.round(Math.sin(t * .18))
+  const dy = y - 31 + Math.round(Math.sin(cycle * .18))
   if (danger) {
     block(ctx, x - 7, dy - 10, 14, 15, '#27142d')
     block(ctx, x - 4, dy + 5, 8, 2, '#27142d')
@@ -101,21 +103,22 @@ function player(ctx: Context, p: Player, t: number, me: boolean, count: boolean,
   for (let i = 0; i < 5; i++) block(ctx, x - 4 + i, dy + 1 + i, 9 - i * 2, 1, me ? '#ffed51' : color)
   if (me) block(ctx, x - 3, dy + 1, 7, 1, '#fffedb')
 }
-function enemy(ctx: Context, e: Enemy, t: number, g: Game) {
-  const [x, y] = position(e, t)
+function enemy(ctx: Context, e: Enemy, at: Pose, time: RenderTime, g: Game) {
+  const { tick: t, cycle } = time
+  const [x, y] = position(at)
   const boss = e.kind === 'boss'
   const flying = e.kind === 'bat' || e.kind === 'wisp' || e.kind === 'ghost'
-  const bob = Math.round(Math.sin(t * (flying ? .37 : .21) + e.id) * (flying ? 3 : 2))
+  const bob = Math.round(Math.sin(cycle * (flying ? .37 : .21) + e.id) * (flying ? 3 : 2))
   const width = boss ? 44 : e.kind === 'bat' ? 34 : 26
   const height = boss ? 43 : e.kind === 'bat' ? 23 : 27
   shade(ctx, x, y + 11, boss ? 30 : 20)
-  if (e.inv > t && Math.floor(t / 2) % 2 === 0) ctx.globalAlpha = .55
+  if (e.inv > t && Math.floor(cycle / 2) % 2 === 0) ctx.globalAlpha = .55
   draw(ctx, boss ? 'boss-' + g.chapter : e.kind, x, y + bob - (boss ? 7 : flying ? 5 : 1), width, height)
   ctx.globalAlpha = 1
   if (e.frozen > t) draw(ctx, 'ice', x, y, 16)
   if (boss && g.lamps.some(l => !l.lit)) {
     ctx.beginPath()
-    ctx.arc(x, y - 6, 24 + Math.sin(t / 5), 0, 2 * Math.PI)
+    ctx.arc(x, y - 6, 24 + Math.sin(cycle / 5), 0, 2 * Math.PI)
     ctx.lineWidth = 2
     ctx.strokeStyle = '#ffd976'
     ctx.stroke()
@@ -166,7 +169,8 @@ export function board(canvas: HTMLCanvasElement) {
   let previous = '', shore = ''
   ctx.imageSmoothingEnabled = false
 
-  return (g: Game, id: number, t: number) => {
+  return (g: Game, id: number, time: RenderTime, local?: Pose, remote?: ReturnType<typeof remoteMotion>) => {
+    const { tick: t, cycle } = time
     const map = g.chapter + g.grid.join('')
     const terrainKey = tiles.naturalWidth + '-' + map
     if (terrainKey !== previous) {
@@ -181,7 +185,7 @@ export function board(canvas: HTMLCanvasElement) {
       previous = terrainKey
     }
     ctx.drawImage(terrain, 0, 0, W * size, H * size)
-    ambience(ctx, g, t)
+    ambience(ctx, g, cycle)
     for (const c of g.gates) {
       const x = px(c) + 16, y = py(c) + 16
       ctx.fillStyle = '#1a2e71'
@@ -189,7 +193,7 @@ export function board(canvas: HTMLCanvasElement) {
       ctx.ellipse(x, y, 14, 11, 0, 0, Math.PI * 2)
       ctx.fill()
       for (let i = 0; i < 36; i++) {
-        const a = i * Math.PI / 8 + t / 9
+        const a = i * Math.PI / 8 + cycle / 9
         block(ctx, x - 1 + Math.sin(a) * (i < 16 ? 13 : 7), y - 1 + Math.cos(a) * (i < 16 ? 10 : 5),
           3, 3, i % 4 ? '#1ebfe6' : '#a6ffff')
       }
@@ -197,7 +201,7 @@ export function board(canvas: HTMLCanvasElement) {
     for (const ride of g.vehicles) {
       const x = px(ride.cell) + 16, y = py(ride.cell) + 16
       const color = ride.kind === 'bike' ? '#78ffcb' : ride.kind === 'drill' ? '#ffc04b' : '#81e9ff'
-      const bob = Math.round(Math.sin(t * .16 + ride.cell) * 2)
+      const bob = Math.round(Math.sin(cycle * .16 + ride.cell) * 2)
       shade(ctx, x, y + 10, 28)
       ctx.lineWidth = 2
       ctx.strokeStyle = color
@@ -217,7 +221,7 @@ export function board(canvas: HTMLCanvasElement) {
       block(ctx, u, v - 3, 1, 7, '#ffffff')
     }
     for (const d of g.drops) {
-      const x = px(d.cell) + 16, y = py(d.cell) + 14 + Math.round(Math.sin(t * .15 + d.cell) * 1.5)
+      const x = px(d.cell) + 16, y = py(d.cell) + 14 + Math.round(Math.sin(cycle * .15 + d.cell) * 1.5)
       shade(ctx, x, py(d.cell) + 25, 18)
       block(ctx, x - 11, y - 11, 22, 22, '#211942df')
       block(ctx, x - 10, y - 10, 20, 20, '#fff0a5')
@@ -226,7 +230,7 @@ export function board(canvas: HTMLCanvasElement) {
     }
     for (const lamp of g.lamps) {
       const x = px(lamp.cell) + 16, y = py(lamp.cell) + 15
-      const wave = Math.round(2 * Math.sin(t / 6))
+      const wave = Math.round(2 * Math.sin(cycle / 6))
       const glow = ctx.createRadialGradient(x, y, 6, x, y, 29 + wave)
       glow.addColorStop(0, lamp.lit ? '#ffbc39ed' : '#fff68ab0')
       glow.addColorStop(1, '#ffb32d00')
@@ -252,7 +256,7 @@ export function board(canvas: HTMLCanvasElement) {
       const marked = zone.kind !== 'bomb' && zone.kind !== 'echo'
       const accent = urgent ? '#fff9ce' : '#ffe896'
       block(ctx, x + 1, y + 1, 30, 30, urgent || marked ? '#e12a39aa' : '#fa792689')
-      const len = urgent ? 10 + Math.round(3 * Math.sin(t * .65)) : 6
+      const len = urgent ? 10 + Math.round(3 * Math.sin(cycle * .65)) : 6
       for (const dx of [2,28]) for (const dy of [2,28]) {
         block(ctx, x + (dx === 2 ? 2 : 30 - len), y + dy, len, 2, accent)
         block(ctx, x + dx, y + (dy === 2 ? 2 : 30 - len), 2, len, accent)
@@ -265,7 +269,7 @@ export function board(canvas: HTMLCanvasElement) {
     for (const b of g.bombs) {
       const x = px(b.cell) + 16, y = py(b.cell) + 15
       const until = (b.trigger ?? b.time) - t
-      const pulse = Math.floor(t / (until < 21 ? 2 : 5)) % 2
+      const pulse = Math.floor(cycle / (until < 21 ? 2 : 5)) % 2
       shade(ctx, x, y + 12, 25)
       draw(ctx, b.charged || b.boosted ? 'gold' : pulse && until < 25 ? 'hot' : 'charge', x, y - 2, pulse ? 25 : 23, pulse ? 31 : 28)
       if (b.trigger) draw(ctx, 'bolt', x, y + 1, 16)
@@ -276,14 +280,16 @@ export function board(canvas: HTMLCanvasElement) {
     for (const danger of [false, true]) for (const f of g.fires) {
       if (dangerous(g.mode, id, f.owner) === danger) flame(ctx, f, t, danger)
     }
-    for (const e of g.enemies) enemy(ctx, e, t, g)
-    for (const p of g.players) if (p.hp && p.id !== id) player(ctx, p, t, false, g.phase === 'count')
+    for (const e of g.enemies) enemy(ctx, e, remote?.enemy(e) ?? pose(e, t), time, g)
+    for (const p of g.players) if (p.hp && p.id !== id) player(ctx, p, remote?.player(p) ?? pose(p, t), time, false, g.phase === 'count')
     const me = g.players.find(p => p.id === id)
     if (me?.hp) {
       const cell = t * 2 >= me.start + me.until ? me.to : me.cell
-      player(ctx, me, t, true, g.phase === 'count', zones.get(cell)?.danger)
+      const at = local ?? pose(me, t)
+      const danger = zones.get(cell)?.danger || zones.get(cellAt(at))?.danger
+      player(ctx, me, at, time, true, g.phase === 'count', danger)
       const swap = exchangeAt(g, me)
-      if (swap && !zones.get(cell)?.danger) {
+      if (swap && !danger) {
         const x = px(cell) + 34, y = py(cell) - 10
         block(ctx, x - 11, y - 9, 22, 18, '#191537')
         block(ctx, x - 10, y + 8, 20, 2, '#ffe27d')

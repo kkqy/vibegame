@@ -3,6 +3,8 @@ package bman
 import (
 	"slices"
 	"testing"
+
+	"github.com/kkqy/vibegame/internal/realtime"
 )
 
 func TestForecastChainAndBarrel(t *testing.T) {
@@ -56,6 +58,46 @@ func TestForecastAfterWarningAndSeal(t *testing.T) {
 	g.forecast()
 	if g.Bombs[0].Cells != nil || g.Bombs[0].Trigger != 0 || p.HP != 2 {
 		t.Fatal("同帧封圈应取消炸弹预警，不能提前淘汰玩家")
+	}
+}
+
+func TestInputAckAndReconnect(t *testing.T) {
+	l := New(nil)
+	c := &realtime.Client{}
+	c.ID = 1
+	room := &table{Seats: []*seat{{member: member{ID: c.ID}, Online: true}}}
+	l.playing[c.ID] = room
+	g := newGame("story", room.Seats, 8, 1, true)
+	room.game = g
+	p := g.Players[0]
+	g.Now = g.Started - 1
+	l.Receive(c, []byte(`{"op":"input","dir":1,"seq":7}`), false)
+	if p.Ack != 7 || p.AckTick != g.Now || p.Cell != p.To {
+		t.Fatal("倒计时末帧应确认方向，下一帧才能移动")
+	}
+	g.step()
+	if p.Start != p.AckTick+1 || p.To != p.Cell+1 {
+		t.Fatal("移动应从确认后的第一帧开始")
+	}
+	l.Receive(c, []byte(`{"op":"input","dir":1,"seq":8,"action":"bomb"}`), false)
+	if p.Ack != 8 || p.AckTick != g.Now || len(g.Bombs) != 1 {
+		t.Fatal("方向不变的动作也要确认")
+	}
+	l.Receive(c, []byte(`{"op":"input","dir":-1,"seq":9}`), false)
+	l.Receive(c, []byte(`{"op":"input","dir":4,"seq":10}`), false)
+	if p.Ack != 9 || p.Dir != -1 {
+		t.Fatal("同帧松开应覆盖前一条确认，非法方向不能覆盖确认")
+	}
+
+	l.offline(room, c.ID)
+	if p.Ack != 0 || p.AckTick != 0 {
+		t.Fatal("离线时应清空旧连接的确认")
+	}
+	room.Seats[0].Online, room.Paused = true, false
+	l.Receive(c, []byte(`{"op":"input","dir":2,"seq":1}`), false)
+	l.Receive(c, []byte(`{"op":"input","dir":-1,"seq":2}`), false)
+	if p.Ack != 2 || p.AckTick != g.Now || p.Dir != -1 || p.Queued != 2 {
+		t.Fatal("重连可重新编号，轻按后松开仍应保留已排队的方向")
 	}
 }
 

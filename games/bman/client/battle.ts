@@ -4,6 +4,9 @@ import type { Action, Request } from '../shared/protocol.ts'
 import { exchangeAt } from '../shared/combat.ts'
 import { icon } from './art.ts'
 import { board } from './board.ts'
+import { cellAt, type Pose } from './motion.ts'
+import { localMotion } from './prediction.ts'
+import { remoteMotion } from './remote.ts'
 import { tile, escape } from './menu.ts'
 import { button, panel } from './panels.ts'
 import { score, sfx } from './sound.ts'
@@ -141,16 +144,23 @@ export function menu(g: Game, p: Player) {
     ${p.boost ? '<p class="center">剩余雷光炸弹 × ' + p.boost + '</p>' : ''}
     ${bag ? '<h3>持有的遗物</h3>' + bag : ''}`, 'resume')
 }
-export function match(root: HTMLElement, initial: Game, id: number, send: (r: Request) => void,
+export function match(root: HTMLElement, initial: Game, id: number, send: (r: Request) => boolean,
   change: (g: Game) => void, host: () => boolean) {
   let state = initial
-  let paused = false, closed = false, still = ''
+  let paused = false, closed = false, disconnected = false, still = ''
   let mark = performance.now()
   let lastEvent = 0, currentPhase = '', level = '', values = '', result = '', roster = '', clockKey = '', mission = ''
   let paint: ReturnType<typeof board>
   const me = () => localPlayer(state, id)
+  let seq = 0, pauseRequests = 0
+  let local = localMotion(state, me(), mark)
+  let remote = remoteMotion(state, id, mark)
+  function resetMotion(p = me()) {
+    local = localMotion(state, p, mark)
+    remote = remoteMotion(state, id, mark)
+  }
   const el = (s: string) => root.querySelector<HTMLElement>('#' + s)!
-  function show(g: Game, p: Player) {
+  function show(g: Game, p: Player, at?: Pose) {
     const stage = g.floor + '-' + g.round
     if (level !== stage) {
       level = stage
@@ -173,7 +183,7 @@ export function match(root: HTMLElement, initial: Game, id: number, send: (r: Re
       if (e.id > lastEvent) { sfx(e.type); lastEvent = e.id }
     }
     const cool = Math.max(0, Math.ceil((p.dash - g.now) / TICK))
-    const cell = g.now * 2 >= p.start + p.until ? p.to : p.cell
+    const cell = at ? cellAt(at) : g.now * 2 >= p.start + p.until ? p.to : p.cell
     const afloat = g.grid[cell] === '~'
     const exchange = exchangeAt(g, p)
     const attrs = [p.shield, p.hp, p.fire, p.capacity, p.speed, p.stars, p.score, cool, p.boost, p.vehicle,
@@ -237,12 +247,16 @@ export function match(root: HTMLElement, initial: Game, id: number, send: (r: Re
   }
   function frame(time: number) {
     if (closed) return
-    const g = state
-    show(g, me())
-    const stopped = paused || (g.phase !== 'play' && g.phase !== 'count')
+    const g = state, p = me()
+    const stopped = paused || disconnected || (g.phase !== 'play' && g.phase !== 'count')
+    const moving = !stopped && g.phase === 'play'
+    const at = moving && p.hp ? local.frame(time) : undefined
+    show(g, p, at)
     if (!stopped || still !== g.phase) {
+      // 战斗计时跟随服务端，步态和水波等循环动画跟随屏幕刷新。
       const extra = stopped ? 0 : Math.min(2, Math.max(0, time - mark) * TICK / 1000)
-      paint(g, id, g.now + extra)
+      if (moving) remote.frame(time)
+      paint(g, id, { tick: g.now + extra, cycle: time * TICK / 1000 }, at, moving ? remote : undefined)
       still = stopped ? g.phase : ''
     }
     requestAnimationFrame(frame)
@@ -252,17 +266,35 @@ export function match(root: HTMLElement, initial: Game, id: number, send: (r: Re
     get state() { return state },
     get me() { return me() },
     get paused() { return paused },
-    snapshot(g: Game) { state = g; mark = performance.now() },
+    get disconnected() { return disconnected },
+    snapshot(g: Game) {
+      const previous = state
+      state = g
+      mark = performance.now()
+      if (disconnected || previous.floor !== g.floor || previous.round !== g.round) {
+        disconnected = false
+        resetMotion()
+      } else if (!paused && (g.phase === 'count' || g.phase === 'play')) {
+        if (!pauseRequests) local.snapshot(g, me(), mark)
+        remote.snapshot(g, mark)
+      }
+    },
+    disconnect() { disconnected = true; pauseRequests = 0 },
     pause(value: boolean, notify = true) {
+      // 单人局本地已经切换。快速暂停再恢复时，依次消费回执，保留恢复后的新按键。
+      if (!notify && pauseRequests) {
+        pauseRequests--
+        return
+      }
       if (paused === value || (notify && !state.solo)) return
       paused = value
       mark = performance.now()
-      if (notify) send({ op: 'pause' })
-      else me().dir = me().queued = -1
+      if (!paused) resetMotion({ ...me(), dir: -1, queued: -1 })
+      if (notify && send({ op: 'pause' })) pauseRequests++
     },
     command(dir: number, action?: Action) {
-      if (paused) return
-      send({ op: 'input', dir, action })
+      if (paused || disconnected || !me().hp || (state.phase !== 'play' && state.phase !== 'count')) return
+      if (send({ op: 'input', seq: ++seq, dir, action })) local.input(seq, dir, performance.now())
     },
     pick(index: number) {
       send({ op: 'choose', index })

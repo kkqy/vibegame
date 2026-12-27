@@ -153,9 +153,8 @@ func (l *Lobby) Disconnect(c *realtime.Client) {
 
 func (l *Lobby) offline(t *table, id int) {
 	t.seat(id).Online = false
-	if t.active() {
-		p := t.game.player(id)
-		p.Dir, p.Queued = -1, -1
+	if t.game != nil {
+		t.game.player(id).resetInput()
 		t.syncPause()
 	}
 	l.announce(t)
@@ -179,6 +178,7 @@ func (l *Lobby) leave(id int) {
 	} else {
 		if g := t.game; t.active() {
 			p := g.player(id)
+			p.resetInput()
 			p.Gone, p.HP = true, 0
 			p.stand(p.at(g.Now))
 			g.advanceDraft()
@@ -206,7 +206,7 @@ func (l *Lobby) begin(t *table, floor int) {
 
 type request struct {
 	Op, Code, Title, Password, Mode, Action string
-	Cat, Floor, Index, Dir                  int
+	Cat, Floor, Index, Dir, Seq             int
 }
 
 var phrases = []string{"准备好了！", "再等一位队友", "一起冲呀！", "干得漂亮！", "再来一局吧", "稍等一下"}
@@ -335,8 +335,8 @@ func (l *Lobby) Receive(c *realtime.Client, data []byte, binary bool) {
 				l.announce(t)
 			}
 		case "input":
-			if !t.Paused && r.Dir >= -1 && r.Dir < 4 {
-				g.input(p, r.Dir, r.Action)
+			if !t.Paused && r.Dir >= -1 && r.Dir < 4 && g.input(p, r.Dir, r.Action) {
+				p.Ack, p.AckTick = r.Seq, g.Now
 			}
 		case "choose":
 			if !t.Paused && g.Phase == "draft" {

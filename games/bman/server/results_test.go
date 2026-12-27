@@ -87,8 +87,15 @@ func TestRestoreBattleAndFinishOnce(t *testing.T) {
 	g.Now, g.Phase = g.Started+15, "play"
 	p := g.Players[0]
 	p.Vehicle, p.Dash, p.Fire = "bike", g.Now+35, 5
-	g.input(p, 1, "bomb")
+	l.Receive(&realtime.Client{User: a.User}, []byte(`{"op":"input","dir":1,"action":"bomb","seq":3}`), false)
 	p.Fire = 6
+	if err := l.checkpoint(room); err != nil {
+		t.Fatal(err)
+	}
+	saved := loadLobby(t, store).tables[room.Code].game.player(a.ID)
+	if saved.Dir != -1 || saved.Queued != -1 || saved.Ack != 0 || saved.AckTick != 0 {
+		t.Fatal("从在线时的快照恢复，不应沿用旧连接的方向与确认")
+	}
 	l.Disconnect(&realtime.Client{User: a.User})
 	if room.Paused {
 		t.Fatal("尚有队员在线时不应暂停")

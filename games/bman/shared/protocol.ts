@@ -18,7 +18,7 @@ export type Request =
   | { op: 'mode', mode: Mode }
   | { op: 'bot' | 'cat' | 'say' | 'choose', index: number }
   | { op: 'start' | 'save' | 'continue' | 'ready' | 'pause' | 'leave' | 'back' | 'list' }
-  | { op: 'input', dir: number, action?: Action }
+  | { op: 'input', seq: number, dir: number, action?: Action }
 export type Response =
   | { type: 'saved' }
   | { type: 'matches', matches: Match[] }

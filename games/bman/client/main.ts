@@ -86,7 +86,9 @@ function navigate(target: Exclude<Screen, 'battle'>) {
   if (target === 'room' && room) main.innerHTML = waiting(room, profile.id)
 }
 function send(r: Request) {
-  if (!net.send(r) && r.op !== 'input') say('正在连接大厅，请稍等')
+  const sent = net.send(r)
+  if (!sent && r.op !== 'input') say('正在连接大厅，请稍等')
+  return sent
 }
 function received(msg: Response) {
   switch (msg.type) {
@@ -156,6 +158,10 @@ function received(msg: Response) {
 const net = network(received, (connected, kicked) => {
   online = connected
   replaced = kicked
+  if (!connected && battle) {
+    battle.disconnect()
+    reset()
+  }
   if (kicked) {
     if (battle || room) {
       room = null
@@ -184,8 +190,9 @@ function start(g: Game) {
 }
 function syncPause() {
   if (!room || !battle) return
-  const changed = battle.paused !== room.paused
+  const wasPaused = battle.paused
   battle.pause(room.paused, false)
+  const changed = battle.paused !== wasPaused
   if (room.paused && !room.solo) open('regroup', 33, regroup(room))
   else if (changed && room.paused) pauseMenu()
   else if (changed) hide()
@@ -260,7 +267,7 @@ function preferCat(index: number) {
   cat = index
   localStorage.setItem(saveKey('cat'), String(cat))
 }
-const playing = () => !!battle && !modal && ['play','count'].includes(battle.state.phase)
+const playing = () => !!battle && !battle.disconnected && !modal && ['play','count'].includes(battle.state.phase)
 const reset = bindInput({
   command: (dir, action) => battle?.command(dir, action),
   playing, back,

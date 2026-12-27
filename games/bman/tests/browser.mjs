@@ -2,6 +2,14 @@ import assert from 'node:assert/strict'
 
 const cat = (p, name) => p.locator('[data-do="' + name + '"]').first().click()
 
+async function gameFrame(socket, match) {
+  const frame = await socket.waitForEvent('framereceived', ({ payload }) => {
+    const msg = JSON.parse(payload)
+    return msg.type === 'game' && match(msg.state)
+  })
+  return JSON.parse(frame.payload).state
+}
+
 export async function play({ a, b, home, enter, join, restart, otherDevice }) {
   const player = JSON.parse(await a.locator('#player').textContent())
   assert.deepEqual(player.profile, { cleared: 0, endless: 0, wins: 0, games: 0, best: 0 })
@@ -17,10 +25,19 @@ export async function play({ a, b, home, enter, join, restart, otherDevice }) {
   await ride.filter({ hasText: '疾风摩托' }).waitFor()
   await a.keyboard.up('ArrowRight')
   assert.equal(await a.locator('#skill').textContent(), '飞驰')
-  await a.reload()
+  const [solo] = await Promise.all([a.waitForEvent('websocket'), a.reload()])
   await a.locator('#board').waitFor()
   await ride.filter({ hasText: '疾风摩托' }).waitFor()
   await cat(a, 'resume')
+  // 在暂停回执到达之前恢复并按住左键，回执不能清掉新按键，否则松键不再上报。
+  await a.evaluate(() => {
+    for (const code of ['Escape', 'Escape', 'ArrowLeft']) document.dispatchEvent(new KeyboardEvent('keydown', { code }))
+  })
+  const held = await gameFrame(solo, g => g.players[0].dir === 3)
+  await a.evaluate(() => window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowLeft' })))
+  const released = await gameFrame(solo, g => g.players[0].dir === -1)
+  assert.ok(released.players[0].ack > held.players[0].ack)
+  assert.ok(released.players[0].ackTick >= held.now)
   await cat(a, 'pause')
   await cat(a, 'save')
   await a.locator('[data-do=matches]').waitFor()
@@ -74,20 +91,16 @@ export async function play({ a, b, home, enter, join, restart, otherDevice }) {
   await b.locator('[data-do=pause]').tap()
   await b.locator('[data-do=resume]').first().tap()
   await b.setViewportSize({ width: 320, height: 320 })
-  async function snapshot(match) {
-    const frame = await socket.waitForEvent('framereceived', ({ payload }) => {
-      const msg = JSON.parse(payload)
-      return msg.type === 'game' && match(msg.state)
-    })
-    return JSON.parse(frame.payload).state
-  }
+  const snapshot = match => gameFrame(socket, match)
   const initial = await snapshot(g => g.phase === 'play')
   assert.deepEqual(initial.players.map(p => p.name), ['蓝莓船长', '甜橙水手'])
   assert.ok(initial.players.every(v => v.vehicle === ''))
   assert.deepEqual(new Set(initial.vehicles.map(item => item.kind)), new Set(['bike', 'skiff', 'drill']))
   await b.locator('[data-pad=bomb]').tap()
   await b.locator('.dpad .d3').tap()
-  await snapshot(g => g.bombs.length === 1 && g.players[1].cell !== g.bombs[0].cell)
+  const moved = await snapshot(g => g.bombs.length === 1 && g.players[1].cell !== g.bombs[0].cell)
+  assert.ok(moved.players[1].ack > initial.players[1].ack)
+  assert.equal(moved.players[0].ack, initial.players[0].ack)
   await b.locator('[data-pad=bomb]').tap()
   const { bombs } = await snapshot(g => g.bombs.length === 2)
   assert.equal(bombs[1].trigger, bombs[0].time)

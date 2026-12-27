@@ -16,7 +16,8 @@ export type Player = Actor & Member & {
   vehicle: Vehicle | '',
   fire: number, capacity: number, speed: number, shield: number, boost: number, charmAt: number, dash: number, dashFx: number,
   score: number, baseScore: number, kills: number, planted: number, wins: number, stars: number, gone: boolean,
-  dir: number, queued: number, cards: Relic[], options: Relic[], chosen: boolean, rerolled: boolean,
+  dir: number, queued: number, ack: number, ackTick: number,
+  cards: Relic[], options: Relic[], chosen: boolean, rerolled: boolean,
 }
 export type Enemy = Actor & { id: number, kind: Foe, frozen: number, attack: number, move: number, sequence: number }
 export type Bomb = {

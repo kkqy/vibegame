@@ -9,6 +9,7 @@
 | 战场地形 | [关卡与竞技场](server/maps.go)、[地表、岸线与障碍](client/terrain.ts) |
 | 载具道具 | [拾取、换乘与技能](server/vehicles.go)、[车型说明](shared/content.ts)、[载具绘制](client/vehicles.ts)、[按键与触屏](client/input.ts) |
 | 连接和消息 | [客户端连接](client/network.ts)、[协议](shared/protocol.ts)、[房间](server/lobby.go) |
+| 移动同步 | [本地预测](client/prediction.ts)、[远端插值](client/remote.ts)、[画面位置](client/motion.ts)、[移动判定](server/combat.go) |
 | 关卡、爆炸与陪练 | [关卡](server/game.go)、[战斗](server/combat.go)、[电脑陪练](server/practice.go) |
 | 对局存档与恢复 | [战局快照](server/saves.go)、[房间状态](server/lobby.go)、[续玩界面](client/rooms.ts) |
 | 关卡解锁与排行榜 | [结算和查询](server/results.go)、[接入与排行接口](server/module.go) |
@@ -16,6 +17,14 @@
 单人和联机都由 Go 模拟。章节解锁读取 `bman_stats`，过关更新最高纪录，整局结束累计局数，陪练赛不计入排行。改动协议时同时更新客户端和服务端。
 
 单人闯关每三关构成一章。章节图下方的三格显示各关是否通过。选章会从该章第一关出发，失败后可从刚才挑战的章节重新开始。结算显示止步关卡，账号页保留最高进度。
+
+## 移动同步
+
+单人和联机共用同一套输入。Go 每秒推进 30 帧，战斗中通常每两帧广播一次快照。玩家按键、转向、松键和使用道具时，浏览器通过 `input` 发送方向、可选动作和递增的 `seq`。每位玩家的 `ack` 是最近处理的输入序号，`ackTick` 是处理时的游戏帧。移动最早从下一帧开始，动作是否成功仍看战场状态。重连、读档和换关时清除旧确认。
+
+- 本机按键先在玩家副本上推演。新快照到达后，移除已确认的输入，用剩余输入重新推演，最多领先最新快照 24 帧。连续行走沿用起步时钟，避免边走边放弹时因回包早晚而倒滑。普通位置偏差逐帧纠正，冲刺、传送、载具拾取和伤害以服务端为准。
+- 其他玩家、陪练和怪物沿已确认的移动段播放，平时预留约一包时间。回包迟到时在已知路段末端减速，集中到达后逐渐追上。地表和步态动画按屏幕刷新，爆风时间和胜负判定始终跟随战局。
+- 修改转向规则、地形通行或载具速度时，同时核对 Go 的 `movePlayers`、`canDrive`、`driveTime` 和本地预测。用 `npm test -- bman` 回放延迟、集中回包、提前转弯和碰撞校正，用 `npm run test:browser -- bman` 验证快速暂停恢复、松键确认和双人触屏操作。
 
 ## 保存并离开
 

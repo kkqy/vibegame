@@ -18,16 +18,17 @@ func (g *game) capacity(p *player) bool {
 	return n < p.Capacity
 }
 
-func (g *game) input(p *player, dir int, action string) {
+// 返回是否已接收方向输入。即使动作受冷却等限制，方向仍然生效。
+func (g *game) input(p *player, dir int, action string) bool {
 	if p.Gone || p.HP == 0 || g.Phase != "play" && g.Phase != "count" {
-		return
+		return false
 	}
 	if dir != p.Dir && dir != -1 {
 		p.Queued = dir
 	}
 	p.Dir = dir
 	if g.Phase != "play" {
-		return
+		return true
 	}
 	cell := p.at(g.Now)
 	switch action {
@@ -35,7 +36,7 @@ func (g *game) input(p *player, dir int, action string) {
 		g.ride(p, cell)
 	case "bomb":
 		if !g.capacity(p) || !g.canEnter(cell) {
-			return
+			break
 		}
 		p.Planted++
 		charged, boosted := p.Planted%3 == 0 && p.has("spark"), p.Boost > 0
@@ -54,11 +55,11 @@ func (g *game) input(p *player, dir int, action string) {
 		}
 		g.emit("plant", cell, label)
 	case "dash":
-		if g.Now < p.Dash {
-			return
+		if g.Now >= p.Dash {
+			g.dash(p, cell, dir)
 		}
-		g.dash(p, cell, dir)
 	}
+	return true
 }
 
 func (g *game) movePlayers() {

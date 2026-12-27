@@ -63,8 +63,7 @@ func (l *Lobby) restore() error {
 		for _, s := range t.Seats {
 			s.Online = s.Bot
 			if !s.Bot {
-				p := g.player(s.ID)
-				p.Dir, p.Queued = -1, -1
+				g.player(s.ID).resetInput()
 			}
 		}
 		t.Paused = true
