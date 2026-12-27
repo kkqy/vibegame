@@ -17,6 +17,9 @@ export async function play({ a, b, click, switchAccount, join }) {
       }
     })
   }
+  await click(a, '设置')
+  await click(a, '流畅')
+  await click(a, '关闭')
   await click(a, '单人游戏')
   await click(a, '开始游戏')
   await a.locator('.board canvas').waitFor()
@@ -44,8 +47,19 @@ export async function play({ a, b, click, switchAccount, join }) {
   assert.deepEqual(await a.locator('.resume .stat b').allTextContents(), ['3,200', '0 处', '3,200'])
   await click(a, '继续游戏')
   await a.locator('.purchase').getByText(/贝壳桥/).waitFor()
-  await a.reload()
 
+  // 单人局保留 WebGL。双人联调时，两个软件模拟的 WebGL 棋盘会抢占 CPU，导致回合超时。
+  // 让两端用游戏自带的渲染器完成整场对局，包括手机刷新和跨标签退出。
+  for (const p of [a, b]) {
+    await p.addInitScript(() => {
+      if (location.pathname !== '/rich/') return
+      const getContext = HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext = function (kind, ...args) {
+        return kind === 'webgl2' ? null : getContext.call(this, kind, ...args)
+      }
+    })
+  }
+  await a.reload()
   await click(a, '联机游戏')
   await click(a, '创建房间')
   await a.locator('.mapGrid button').nth(1).click()
