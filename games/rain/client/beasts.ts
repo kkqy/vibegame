@@ -333,5 +333,5 @@ export function enemyArt(c:Pen,e:Enemy,t:number) {
   }
   if(e.stun) glint(c,gold,e.x+Math.sin(t/6)*5,e.y-28,2)
   if(e.burn) for (let i=0;i<6;i++) rect(c,i%2?gold:red,e.x-6+i*2,e.y-(i*7+t*.7)%23,2,4)
-  if(e.slow) rect(c,mint,e.x-e.size,e.y-1,e.size*2,2)
+  if(e.slow && !e.boss) rect(c,mint,e.x-e.size,e.y-1,e.size*2,2)
 }

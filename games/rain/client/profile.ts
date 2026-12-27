@@ -1,4 +1,4 @@
-import { readSave, saveKey, writeSave } from '#platform/session'
+import { player, readSave, saveKey, writeSave } from '#platform/session'
 import { mix } from './audio.ts'
 import { ending, type Run } from '../shared/state.ts'
 import { restoreFrame, snapshot, type Frame } from '../shared/protocol.ts'
@@ -10,7 +10,7 @@ export const defaults = [
   ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Comma','Period','Slash','ShiftRight','Enter','KeyP']
 ]
 export function keyName(code:string) {
-  const map:Record<string,string>={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',ShiftLeft:'左 Shift',ShiftRight:'右 Shift',Space:'空格',Comma:',',Period:'.',Slash:'/',Enter:'回车',Semicolon:'分号',Quote:'引号',Backquote:'~',Backslash:'反斜杠'}
+  const map:Record<string,string>={ArrowLeft:'←',ArrowRight:'→',ArrowUp:'↑',ArrowDown:'↓',ShiftLeft:'左 Shift',ShiftRight:'右 Shift',Space:'空格',Comma:'逗号',Period:'句点',Slash:'斜杠',Enter:'回车',Semicolon:'分号',Quote:'引号',Backquote:'~',Backslash:'反斜杠'}
   return map[code] || code.replace(/^Key|^Digit/,'')
 }
 export const settings = {
@@ -21,13 +21,18 @@ export const settings = {
 type Stats = {
   seenIntro:boolean, races:number, trials: Record<string,number>, mastery: number[], relics: Relic[], areas: number[], diary: number[], replies:number[], foes: number[], combos: string[],
   victories: number, otherEnding:boolean, regularEnding:boolean, chartEnding:boolean, best:number, heroes:number[],
-  runs: number, sails: number, kills:number, bosses:number, rescues:number, chests:number, secrets:number, fastest:number, lastRound?:string, dispatch:Record<string,number>, stamps:number[]
+  runs: number, sails: number, kills:number, bosses:number, rescues:number, chests:number, secrets:number, fastest:number, rounds:string[], dispatch:Record<string,number>, stamps:number[]
 }
 export const book: Stats = {
   seenIntro:false,races:0,trials:{},mastery:[0],relics:[],areas:[],diary:[],replies:[],foes:[],combos:[],victories:0,otherEnding:false,regularEnding:false,chartEnding:false,best:0,heroes:[],
-  runs:0,sails:0,kills:0,bosses:0,rescues:0,chests:0,secrets:0,fastest:0,dispatch:{},stamps:[]
+  runs:0,sails:0,kills:0,bosses:0,rescues:0,chests:0,secrets:0,fastest:0,rounds:[],dispatch:{},stamps:[]
 }
-Object.assign(book,readSave<Stats>('log'))
+const stored=readSave<Stats & {lastRound?:string}>('log')
+if(stored?.lastRound) {
+  stored.rounds=[stored.lastRound]
+  delete stored.lastRound
+}
+Object.assign(book,stored)
 Object.assign(settings,JSON.parse(localStorage.getItem(saveKey('settings'))||'{}'))
 Object.assign(mix,settings.volume)
 settings.volume=mix
@@ -62,6 +67,7 @@ export function drillRecord(kind:number,difficulty:number,hero:number,alt:boolea
 }
 
 export function logRun(r:Run,final=false,round?:string) {
+  if(round && book.rounds.includes(round)) return
   if(r.drill) {
     if(final && r.phase==='won') {
       const p=r.players[0]
@@ -80,8 +86,16 @@ export function logRun(r:Run,final=false,round?:string) {
   book.foes=[...new Set([...book.foes,...r.bestiary])]
   book.combos=[...new Set([...book.combos,...r.stats.combos])]
   if (r.mode==='endless') book.best=Math.max(book.best,r.depth)
-  if (final && (!round || book.lastRound!==round)) {
-    if (round) book.lastRound=round
+  if (final) {
+    if(round) {
+      // 每间房只能回看最后一轮。保留其他仍有席位的结算，方便跨房间重返。
+      const [code]=round.split('-')
+      book.rounds=book.rounds.filter(key=>{
+        const [other]=key.split('-')
+        return other!==code && player.matches.includes(other)
+      })
+      book.rounds.push(round)
+    }
     if (r.rule && (r.mode==='endless' || r.phase==='won')) {
       const key=r.seed+r.mode+r.difficulty
       const best=book.dispatch[key]

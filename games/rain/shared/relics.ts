@@ -1,5 +1,23 @@
+import type { Run } from './state.ts'
+
 export const grades = ['常见', '稀有', '史诗', '传说'] as const
 export const gems = ['#e1e9df', '#5cd9fd', '#dd96ff', '#ffc15f'] as const
+
+function stormEffect(count:number,charged=false) {
+  return '弹道或双刃每命中 '+(charged?2:4)+' 次，电击附近其他敌人，基础伤害 '+36*count
+}
+
+function harpoonEffect(count:number) {
+  return '弹道或双刃每命中 7 次，射出穿透长矛，基础伤害 '+53*count
+}
+
+function frostEffect(count:number) {
+  return '弹道或双刃使潮兽减速 '+count+' 秒，守卫免疫'
+}
+
+function emberEffect(count:number) {
+  return '弹道或双刃点燃敌人，每秒造成 '+12*count+' 点伤害'
+}
 
 // 每一行的图形编号对应绘制图标的轮廓，同一轮廓可按品级和家族变色。
 export const relics = {
@@ -21,10 +39,10 @@ export const relics = {
   blade: ['鲨齿匕首', '对附近的敌人伤害提高 25%', 0, 15],
   prism: ['三棱镜', '每轮普攻额外射出一枚半伤光弹', 1, 16],
   feather: ['鸥羽', '额外获得一次空中跳跃', 1, 13],
-  frost: ['冷冻胶囊', '攻击使目标减速 1 秒，每层延长 1 秒', 1, 12],
-  ember: ['余烬灯芯', '命中点燃敌人，每秒造成 12 点伤害', 1, 17],
+  frost: ['冷冻胶囊', frostEffect(1), 1, 12],
+  ember: ['余烬灯芯', emberEffect(1), 1, 17],
   battery: ['深水电池', '绝技充能速度提高 20%', 1, 0],
-  leech: ['虹吸花', '伤害的 2% 转化为生命', 1, 18],
+  leech: ['虹吸花', '伤害的 2% 转为生命。无尽第 15 段起，每击最多按基础威力的 1.5 倍计算', 1, 18],
   seed: ['潮生种子', '过关时生命上限永久增加 15', 1, 1],
   vial: ['甘露滴瓶', '所有治疗效果增强 30%', 1, 1],
   ribbon: ['逆风缎带', '在空中造成的伤害提高 26%', 1, 13],
@@ -35,7 +53,7 @@ export const relics = {
   flute: ['猎鲸哨', '对精英和首领的伤害提高 25%', 1, 21],
   scope: ['远洋望镜', '暴击伤害提高 60 个百分点', 1, 2],
   fuse: ['雷管', '击败敌人时爆炸，基础伤害 30', 1, 22],
-  storm: ['风暴线圈', '每 4 次命中向周围释放 36 点闪电', 2, 5],
+  storm: ['风暴线圈', stormEffect(1), 2, 5],
   flag: ['升帆旗', '使用战技后，攻速提高 60% 持续 3 秒', 2, 13],
   watch: ['怀表', '受伤后的无敌时间延长 0.35 秒', 2, 10],
   pearl: ['海月宝珠', '每 8 秒获得 15 点护盾，最多 60 点', 2, 19],
@@ -58,7 +76,7 @@ export const relics = {
   spool: ['蓄力线轴', '暴击使战技冷却缩短 0.25 秒', 1, 31],
   rudder: ['折返舵', '冲刺结束时发射 3 枚追踪弹', 1, 32],
   lens: ['聚焦水晶', '拥有护盾时伤害提高 18%', 1, 33],
-  harpoon: ['捕潮矛', '每 7 次弹道命中发射一支穿透长矛', 2, 34],
+  harpoon: ['捕潮矛', harpoonEffect(1), 2, 34],
   moss: ['夜光苔', '击败精英或点亮邮站时，全队恢复 18% 生命', 2, 35],
   shoal: ['银鳞鱼群', '击败敌人时，3 条银鱼会继续追击附近的目标', 3, 36],
   aurora: ['白夜极光', '施放绝技后持续 6 秒落下追击敌人的光柱', 3, 37],
@@ -78,14 +96,51 @@ export type Tide=keyof typeof tides
 
 export type Relic = keyof typeof relics
 export type Bag = Partial<Record<Relic, number>>
+// 只列出再拿一件也不会增强的遗物。单片瞄镜加上初始 5% 暴击率，14 件时必定暴击。
+export const rewardCaps:Bag={hammer:3,key:6,spring:6,sole:10,glass:14,pearl:4}
+
+export function relicLimit(item:Relic,bag:Bag) {
+  if(item==='pearl' && bag.plate) return 2
+  return rewardCaps[item]??Infinity
+}
+
+export function pearlCharge(bag:Bag,count:number) {
+  return count*(bag.plate?30:15)
+}
+
 export const relicIds = Object.keys(relics) as Relic[]
 export const pools = grades.map((_, g) => relicIds.filter(id => relics[id][2] === g && id !== 'letter'))
+
+export function leechLimited(s:Run) {
+  return s.mode==='endless' && s.depth>=15
+}
+
+// 预览时传入选好后的件数，让组合触发间隔、击破线和基础伤害与拾取后相同。
+export function relicEffect(item:Relic,s:Run,count:number) {
+  const bag=s.bag
+  if(item==='leech') {
+    return '伤害的 '+2*count+'% 转为生命'+(leechLimited(s)?'，每击最多按基础威力的 1.5 倍计算':'')
+  }
+  if(count>relicLimit(item,bag)) return '已达上限，效果不再叠加'
+  if(item==='pearl') {
+    const amount=pearlCharge(bag,count)
+    return '每 8 秒'+(amount===60?'补足 60 点护盾':'补充 '+amount+' 点护盾，上限 60')+(bag.plate?'（含铁壁）':'')
+  }
+  if(item==='glass' && count===rewardCaps.glass) return '暴击率达到 100%'
+  if(item==='frost') return frostEffect(count)
+  if(item==='ember') return emberEffect(count)
+  if(item==='storm') return stormEffect(count,!!bag.battery)
+  if(item==='harpoon') return harpoonEffect(count)
+  if(item==='hammer' && count>1) return '命中后生命低于 '+Math.min(25,count*10)+'% 时直接击破'
+  return relics[item][1]
+}
+
 export const combos: [string, Relic, Relic, string][] = [
-  ['沸腾', 'ember', 'frost', '点燃与冰冻同时生效，额外造成 20% 伤害'],
+  ['沸腾', 'ember', 'frost', '直接伤害提高 20%，对守卫也有效'],
   ['流星', 'wing', 'ribbon', '在空中暴击率额外增加 25 个百分点'],
-  ['磁暴', 'storm', 'battery', '闪电每 2 次命中触发'],
+  ['磁暴', 'storm', 'battery', '每 2 次命中触发闪电'],
   ['白帆', 'flag', 'tail', '冲刺也会触发升帆旗'],
-  ['铁壁', 'plate', 'pearl', '自动护盾的充能量翻倍'],
+  ['铁壁', 'plate', 'pearl', '自动充盾翻倍，最多补到 60 点'],
   ['盛放', 'seed', 'tea', '焙海茶每次额外恢复 6 点生命'],
   ['黄金航道', 'stamp', 'key', '开箱额外返还 5 枚贝币'],
   ['礼花', 'fuse', 'prism', '击破爆炸的范围和伤害提高 50%'],

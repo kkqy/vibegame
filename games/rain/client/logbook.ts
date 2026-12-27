@@ -1,30 +1,51 @@
 import { signatures } from '../shared/foes.ts'
 import { contracts, difficulties, dispatches, endings, heroes, modes, monsters, regions, sidearms, weather } from '../shared/catalog.ts'
 import { farewells, mail, prologue } from '../shared/mail.ts'
-import { combos, gems, grades, pairings, relicIds, relics, tides, type Bag, type Relic } from '../shared/relics.ts'
-import { objective } from '../shared/stations.ts'
-import { melody } from '../shared/run.ts'
-import { expressRoutes, trackHeight, type Point } from '../shared/world.ts'
-import { clamp, ending, living, type Run } from '../shared/state.ts'
+import { combos, gems, grades, relicEffect, relicIds, relicLimit, relics, tides, type Relic } from '../shared/relics.ts'
+import { jobs, objective } from '../shared/stations.ts'
+import { mirrorClue, siteHint } from '../shared/run.ts'
+import { expressRoutes, sounds, trackHeight, type Point } from '../shared/world.ts'
+import { clamp, cost, ending, living, type Run } from '../shared/state.ts'
 import { creature, guardian, guardNotes } from './beasts.ts'
 import { itemImage, itemImages } from './hud.ts'
 import { icon } from './icons.ts'
-import { routeTarget } from './guidance.ts'
-import { cream, glint, gold, label, line, mint, rect, ring } from './pixel.ts'
+import { chimeScore, routeTarget } from './guidance.ts'
+import { cream, glint, gold, label, line, mint, rect, red, ring, type Pen } from './pixel.ts'
 import { book, drillRecord, duration } from './profile.ts'
 import { button, panel } from './screens.ts'
 import { escape, layer } from './ui.ts'
 
-function relicRow(item:Relic,bag?:Bag) {
+function relicRow(item:Relic,s?:Run) {
+  const bag=s?.bag
   const [name,desc,g]=relics[item]
-  const links=bag?pairings(bag,item).map(([title,a,b])=>
-    `<p class="match">搭配${relics[a===item?b:a][0]} → ${title}</p>`).join(''):''
+  const count=bag?.[item]??0
+  const limit=bag?relicLimit(item,bag):Infinity
+  const stacks=Math.min(count,limit)
+  let effect=desc
+  if(s && ['leech','storm','harpoon','hammer','pearl','frost','ember'].includes(item)) {
+    effect=relicEffect(item,s,stacks)
+  } else if(count>1) {
+    switch(item) {
+      case 'anchor': effect='受到的伤害共降低约 '+((1-.72**count)*100).toFixed(1)+'%';break
+      case 'key': effect='开箱费用共降低 '+stacks*12+'%';break
+      case 'spring': effect='跳跃力度共提高 '+stacks*8+'%';break
+      case 'sole': effect='移动速度共提高 '+stacks*9+'%';break
+      case 'glass': effect='常驻暴击率 '+Math.min(100,5+stacks*7)+'%';break
+      default: effect='单件 · '+desc
+    }
+  }
+  if(count>=limit) effect+=' · 已达上限'
+  const links=bag?combos.filter(([,a,b])=>item===a || item===b).map(([title,a,b,bonus])=>{
+    const other=a===item?b:a
+    return bag[other]?`<p class="match">${icon('check')}${title} · 与${relics[other][0]}搭配<br>${bonus}</p>`:
+      `<p>搭配${relics[other][0]} → ${title}</p>`
+  }).join(''):''
   return `<div class="entry"><div class="token" style="border-color:${gems[g]}">${itemImage(item)}</div><div>
-    <h3 style="color:${gems[g]}">${name} <small>${bag?'×'+bag[item]:grades[g]}</small></h3><p>${desc}</p>${links}</div></div>`
+    <h3 style="color:${gems[g]}">${name} <small>${bag?'×'+count:grades[g]}</small></h3><p>${effect}</p>${links}</div></div>`
 }
 
-function synergy(active:string[],all=false) {
-  return combos.filter(c=>all||active.includes(c[0])).map(([title,a,b,desc])=>
+function synergy(active:string[]) {
+  return combos.map(([title,a,b,desc])=>
     `<div class="entry"><div><h3>${active.includes(title)?icon('check'):''}${title}</h3><small>${relics[a][0]} ＋ ${relics[b][0]}</small><p>${desc}</p></div></div>`).join('')
 }
 
@@ -96,7 +117,7 @@ export function archive(section=0) {
       const seen=book.relics.map(item=>relicRow(item)).join('')
       rows=seen+unknown.repeat(relicIds.length-book.relics.length)
     }
-    if(section===2) rows=synergy(book.combos,true)
+    if(section===2) rows=synergy(book.combos)
     if(section===3) rows=regions.map((r,i)=>book.areas.includes(i)?
       `<div class="entry region"><div class="thumb" style="background-image:url(${'art/'+['shore','storm','beyond'][Math.floor(i/4)]+'.png'});background-position:${i%2*100}% ${i%4>1?100:0}%"></div>
       <div><h3>${r.name} <small>${r.boss}</small></h3><p>${book.diary.includes(i)?r.log:'找到出发地高台上的来信以阅读。'}</p>
@@ -112,8 +133,8 @@ export function archive(section=0) {
     content=`${section===6?'<p class="drill-tip">到访海域即可解锁对应守卫。演练只记录最快时间，不影响航程和武器解锁。</p>':''}<div class="entries">${rows}</div>`
   }
   panel('航海图鉴','book',`<div class="seg chapters">${nav}</div>
-    <div class="rack"><div class="section-title"><h3>${titles[section]}</h3><small>${counts[section] || '随账号保存'}</small></div>
-    ${content}</div>`,'wide archive')
+    <div class="rack" aria-label="${titles[section]}">${content}</div>`,'wide archive','back',
+    `<small>${counts[section] || '随账号保存'}</small>`)
   itemImages(layer)
   for(const el of layer.querySelectorAll<HTMLCanvasElement>('.guard canvas')) {
     const c=el.getContext('2d')!
@@ -128,19 +149,74 @@ export function archive(section=0) {
   }
 }
 
+const mapSigns={target:'目标',gate:'渡口',station:'邮站',bell:'音钟 / 星盘',parcel:'滑索邮包',chest:'补给箱',fine:'精制宝箱',shop:'商店',well:'疗养泉',shrine:'祭坛'}
+
+// 地图与图例用同样的像素标记。商店的条纹、泉水的十字和精制箱的菱形也能靠形状区分。
+function mapSign(c:Pen,kind:string,x:number,y:number) {
+  switch(kind) {
+    case 'target': ring(c,gold,x,y,5,0,Math.PI*2,2);break
+    case 'parcel':
+      rect(c,'#071826',x-5,y-4,11,9)
+      rect(c,gold,x-4,y-3,9,7)
+      rect(c,'#ae4626',x-1,y-3,3,7)
+      rect(c,cream,x-4,y,9,1)
+      rect(c,'#74caff',x-3,y+4,7,2)
+      break
+    case 'well':
+      rect(c,mint,x-1,y-4,3,9)
+      rect(c,mint,x-4,y-1,9,3)
+      break
+    case 'shrine':
+      ring(c,red,x,y-1,4)
+      glint(c,cream,x,y-1,1)
+      rect(c,red,x-4,y+4,9,2)
+      break
+    case 'shop':
+      rect(c,gold,x-3,y+2,7,2)
+      for(let i=0;i<5;i++) rect(c,i%2?'#ff6e76':cream,x-5+2*i,y-4,2,5)
+      break
+    case 'fine':
+      for(let i=-4;i<=4;i++) rect(c,'#e6a1ff',x-4+Math.abs(i),y+i,9-2*Math.abs(i))
+      break
+    default: {
+      const color=kind==='tram'?'#74caff':kind==='bell'||kind==='lens'?mint:kind==='station'?'#ea9cff':kind==='gate'?'#fb8868':kind==='chest'?gold:''
+      if(color) rect(c,color,x-3,y-3,6,6)
+    }
+  }
+}
+
+// 联机时查看背包或打开菜单不会暂停选择。把倒计时放在滚动后仍可见的标题栏。
+export function menuChoice(s:Run,id:number) {
+  const o=s.offer
+  const clock=layer.querySelector('.menu-choice')
+  if(o?.player!==id) {
+    clock?.remove()
+    return
+  }
+  const text=(o.tide?'选航线':o.letter!==undefined?'回信':'选遗物')+' '+Math.ceil(o.ttl/60)+'秒'
+  if(!clock) layer.querySelector('header')!.insertAdjacentHTML('afterbegin',button('continue',text,'menu-choice'))
+  else if(clock.textContent!==text) clock.textContent=text
+}
+
 export function inventory(s:Run,id?:number) {
   const stage=s.stage
   if(s.drill) return panel('演练提示','book',`<div class="stack">
     <h3>${regions[stage.region].boss} · ${signatures[stage.region]}</h3>
     <p>守卫剩一半生命时进入狂潮。${guardNotes[stage.region]}</p>
     ${button('continue','继续演练','primary','play')}</div>`,'small')
-  panel('航线与背包','book',`<div class="section-title"><h3 class="map-area"></h3>
+  panel('航程','book',`<div class="section-title"><h3 class="map-area"></h3>
     <small>${id===undefined?'航程暂停':'联机中 · 战斗继续'}</small></div>
-    <div class="map-task"></div>
+    <div class="map-task"><span></span><span class="score"></span><small class="map-quest"></small></div>
     <canvas id="map"></canvas>
-    <div class="legend"><span>目标</span><span>渡口</span><span>补给</span><span>音钟 / 星盘</span><span>邮站</span><span>滑索</span></div>
+    <div class="legend">${Object.entries(mapSigns).map(([kind,name])=>
+      `<span><canvas width="14" height="14" data-sign="${kind}"></canvas>${name}</span>`).join('')}</div>
+    <div class="map-shops"></div>
     <div class="map-notes"></div>
-    <div class="rack pack"></div>`,'wide inventory')
+    <div class="pack"></div>`,'wide inventory','back',
+    `<div class="seg">${button('jump:map','地图')}${button('jump:pack','背包')}</div>`)
+  for(const canvas of layer.querySelectorAll<HTMLCanvasElement>('.legend canvas')) {
+    mapSign(canvas.getContext('2d')!,canvas.dataset.sign!,7,7)
+  }
   drawMap(s,id)
 }
 
@@ -148,18 +224,35 @@ export function drawMap(s:Run,id?:number) {
   const el=layer.querySelector<HTMLCanvasElement>('#map')
   if(!el) return
   const stage=s.stage
-  const [quest,desc,goal]=contracts[stage.contract]
+  const [quest,action,goal]=contracts[stage.contract]
   const sail=stage.sites.find(o=>o.kind==='sail')
+  // 清场后不再刷敌。未接过或暂停的黑潮仍能补做击败类委托。
+  const hunt=!s.charge && (stage.contract===5 || s.phase==='clear' && [0,2].includes(stage.contract))
+  const trial=stage.sites.find((o,i)=>o.kind==='trial' && !s.found.includes(i))
   const race=stage.express
-  const note=!s.detour && (s.progress||s.solved||s.readNote) ? melody(s) : ''
+  const note=chimeScore(s,'潮音谱')
   const area=layer.querySelector<HTMLElement>('.map-area')!
   const title=regions[stage.region].name+' · '+weather[stage.weather][0]
   if(area.textContent!==title) area.textContent=title
-  const task=layer.querySelector<HTMLElement>('.map-task')!
+  const [task,score,contract]=layer.querySelectorAll('.map-task > *')
   const text=objective(s)+(s.express?'　金环 '+s.express.next+'/'+race!.rings.length+' · '+Math.ceil((s.express.until-s.t)/60)+' 秒':'')
   if(task.textContent!==text) task.textContent=text
+  if(score.textContent!==note) score.textContent=note
+  const reward=s.phase==='clear' && hunt && !trial && !s.trial && !s.foes.length?'已无敌人':cost(s,30)+' 贝币 + 稀有或更好的遗物'
+  const progress=s.charge?`${quest} · 已完成`:
+    `<span>${quest} · ${action} ${s.quest} / ${goal}</span><span class="gold">${reward}</span>`
+  if(contract.innerHTML!==progress) contract.innerHTML=progress
+  // 和图里的条纹摊位一一对应。队友买走一件后，地图和价目一起更新。
+  const shops=stage.sites.filter((o,i)=>o.kind==='shop' && !s.found.includes(i)).sort((a,b)=>a.x-b.x)
+  const market=layer.querySelector<HTMLElement>('.map-shops')!
+  const prices=shops.length?`<span class="gold">${s.players.length>1?'全队':'持有'} ${s.gold} 贝币</span>`+
+    shops.map((o,i)=>{
+      const name=shops.length===1?'商店':i?'右店':'左店'
+      return `<span>${name}　<span style="color:${gems[relics[o.item!][2]]}">${siteHint(s,s.players[0],o)[1]}</span></span>`
+    }).join(''):''
+  if(market.innerHTML!==prices) market.innerHTML=prices
   const notes=layer.querySelector<HTMLElement>('.map-notes')!
-  const details=`<p>${quest} · ${desc}　${s.charge?'已完成':s.quest+' / '+goal}${note?'　潮音谱 · '+note:''}</p>
+  const details=`${s.detour && s.readNote?`<p>倒影碑 · ${mirrorClue(s)}　<span class="dials">星盘 · ${s.lens.map(i=>sounds[i]).join('、')}</span></p>`:''}
     ${s.rule?`<p class="daily-effect">特派 · ${dispatches[s.rule].join('　')}</p>`:''}
     ${s.tide?`<p class="daily-effect">${tides[s.tide].join(' · ')}　至下一座灯塔</p>`:''}
     ${stage.partner>=0 && s.phase==='roam'?`<p>双守卫 · ${regions[stage.region].boss} 与 ${regions[stage.partner].boss}</p>`:''}
@@ -170,18 +263,16 @@ export function drawMap(s:Run,id?:number) {
     ${s.vaultSeen||s.charts||s.letters?`<p>星图 ${Math.min(s.charts,3)} / 3　·　海底回信 ${s.letters} 封${s.vaultSeen&&s.lights!==15?'　·　藏星舱内的四盏灯彼此相连。':''}</p>`:''}`
   if(notes.innerHTML!==details) notes.innerHTML=details
 
-  // 队友也能拾取遗物。背包变化时只替换内容，保留面板和列表的滚动位置。
+  // 队友也能拾取遗物。只换背包内容，保留地图和面板滚动位置。
   const pack=layer.querySelector<HTMLElement>('.pack')!
-  const bag=JSON.stringify(s.bag)
+  const bag=s.depth+JSON.stringify(s.bag)
   if(pack.dataset.bag!==bag) {
     pack.dataset.bag=bag
-    const items=Object.keys(s.bag) as Relic[]
-    const scroll=pack.scrollTop
-    pack.innerHTML=`<h3>携带遗物　${items.length} 种</h3>${items.length?
-      '<div class="entries">'+synergy(s.stats.combos)+items.map(i=>relicRow(i,s.bag)).join('')+'</div>':
+    const items=s.loot.filter(item=>s.bag[item]).reverse()
+    pack.innerHTML=`<div class="section-title"><h3>携带遗物　${items.length} 种</h3>${items.length?'<small>最近获得的在前</small>':''}</div>${items.length?
+      '<div class="entries">'+items.map(i=>relicRow(i,s)).join('')+'</div>':
       '<p>打开补给箱或完成委托以获得遗物。</p>'}`
     itemImages(pack)
-    pack.scrollTop=scroll
   }
 
   const w=el.clientWidth,h=el.clientHeight
@@ -195,11 +286,24 @@ export function drawMap(s:Run,id?:number) {
   for(const p of stage.ground) if(p.kind!=='cave') rect(c,p.kind==='ground'?'#b3c9ce':'#638693',mapX(p.x),mapY(p.y),p.w*sx,p.kind==='ground'?3:2)
   const track=stage.track
   for(let x=track[0].x;x<track[1].x;x+=1/sx) rect(c,'#74caff',mapX(x),mapY(trackHeight(track,x)-37),2,2)
+  // 邮包贴着滑索上方。小地图中滑索可能穿过高台和萤火旗，让邮包往上挪一格。
+  for(const [i,x] of stage.parcels.entries()) {
+    if(s.airmail.includes(i)) continue
+    const u=mapX(x),rail=mapY(trackHeight(track,x)-37)
+    let v=rail-5
+    for(const o of stage.sites) {
+      if(Math.abs(mapX(o.x)-u)<12) v=Math.min(v,mapY(o.y)-(o.kind==='express'?21:15))
+    }
+    v=Math.max(27,v)
+    rect(c,'#74caff',u,v,1,rail-v)
+    mapSign(c,'parcel',u,v)
+  }
   for(const [i,o] of stage.sites.entries()) {
     if(s.found.includes(i)) continue
-    const color=o.kind==='tram'?'#74caff':o.kind==='bell'||o.kind==='lens'?mint:o.kind==='station'?'#ea9cff':o.kind==='gate'?'#fb8868':['chest','shop'].includes(o.kind)?gold:''
+    // 读过的倒影碑不再占一个星盘标记，留下从左至右三座可以旋转的星盘。
+    if(o.kind==='lens' && !o.value && s.readNote) continue
     if(o.kind==='lamp' && s.vaultSeen) rect(c,s.lights & 1<<o.value?mint:'#8f6e65',mapX(o.x)-2,mapY(o.y)-3,5,5)
-    if(color) rect(c,color,mapX(o.x)-3,mapY(o.y)-8,6,6)
+    mapSign(c,o.kind==='chest' && o.value===2?'fine':o.kind,mapX(o.x),mapY(o.y)-5)
   }
   if(race && !s.found.includes(race.site)) {
     const flag=stage.sites[race.site]
@@ -215,24 +319,48 @@ export function drawMap(s:Run,id?:number) {
   // 目标在地图上沿，信使在下沿。编号按横坐标排布，为右侧队友留出位置。
   const self=s.players.find(p=>p.id===id)
   const watch=self && living(self)?self:s.players.find(living)??s.players[0]
-  const targets:{aim:Point,name:string}[]=s.phase==='boss'?s.foes.filter(e=>e.boss && e.hp>0).map(aim=>({aim,name:regions[aim.kind].boss})):[routeTarget(s,watch)]
+  const targets:{aim:Point,name:string,slot?:number,alternative?:boolean}[]=s.phase==='boss'?
+    s.foes.filter(e=>e.boss && e.hp>0).map(aim=>({aim,name:regions[aim.kind].boss})):[routeTarget(s,watch)]
   if(id===undefined && s.players.length===2 && s.phase!=='boss' && s.players.every(living)) {
     const other=routeTarget(s,s.players[1])
     if(other.aim!==targets[0].aim) {
-      targets[0].name='1P '+targets[0].name
-      targets.push({aim:other.aim,name:'2P '+other.name})
+      targets[0].slot=1
+      targets.push({...other,slot:2})
     }
   }
+  // 尚未接单时可以挑邮站。保留原目标的金圈和分屏编号，其余任务沿用邮站颜色。
+  const choosing=s.phase==='roam' && s.station.active<0 && !s.express
+  if(choosing) {
+    for(const [i,site] of stage.sites.entries()) {
+      if(site.kind!=='station' || s.found.includes(i)) continue
+      const name=site.value===0?'守护10秒':jobs[site.value]
+      const target=targets.find(t=>t.aim===site)
+      if(target) target.name=name
+      else targets.push({aim:site,name,alternative:true})
+    }
+  }
+  if(trial && (s.pausedTrial || hunt) && (s.phase==='clear' || choosing)) {
+    const name=s.pausedTrial?'黑潮 '+(2-s.pausedTrial)+'/2':'黑潮精英'
+    targets.push({aim:trial,name,alternative:true})
+    glint(c,'#ea9cff',mapX(trial.x),mapY(trial.y)-5,5)
+  }
+  if(s.phase==='clear' && sail) {
+    targets.push({aim:sail,name:'黑帆',alternative:true})
+    glint(c,'#ea9cff',mapX(sail.x),mapY(sail.y)-5,5)
+  }
   for(const mark of s.station.marks) glint(c,gold,mapX(mark.x),mapY(mark.y)-5,5)
+  // 三座邮站和黑潮同屏时，窄屏也要放得下四个标签。
+  const half=Math.min(36,Math.floor(((w-3)/targets.length-3)/2))
   let next=3
-  for(const [i,{aim,name}] of targets.sort((a,b)=>a.aim.x-b.aim.x).entries()) {
+  for(const [i,{aim,name,slot,alternative}] of targets.sort((a,b)=>a.aim.x-b.aim.x).entries()) {
     const x=mapX(aim.x),y=mapY(aim.y)-5
-    const u=clamp(x,next+36,w-39-(targets.length-i-1)*75)
-    next=u+39
-    line(c,gold,u,21,x,y-9)
-    ring(c,gold,x,y,9,0,Math.PI*2,2)
-    rect(c,'#4b3521',u-36,3,72,18)
-    label(c,name,u,12,gold)
+    const u=clamp(x,next+half,w-half-3-(targets.length-i-1)*(half*2+3))
+    next=u+half+3
+    const color=alternative?'#ea9cff':gold
+    line(c,color,u,21,x,y-9)
+    if(!alternative) ring(c,gold,x,y,9,0,Math.PI*2,2)
+    rect(c,alternative?'#31243f':'#4b3521',u-half,3,half*2,18)
+    label(c,slot?slot+'P '+name:name,u,12,color,slot && half<35?10:12)
   }
   next=3
   for(const [i,p] of [...s.players].sort((a,b)=>a.x-b.x).entries()) {
@@ -278,8 +406,8 @@ export function pause(s:Run,roomCode?:string) {
 export function result(s:Run,network:boolean,host:boolean,id:number) {
   const won=s.phase==='won'
   const [name,text]=endings[ending(s)]
-  const self=s.players.find(p=>p.id===id)??s.players[0]
   if(s.drill) {
+    const self=s.players[0]
     const k=s.stage.region
     return panel(won?'演练成功':'演练结束',won?'star':'port',`<div class="stack">
       <h3>${regions[k].boss} · ${difficulties[s.difficulty].name}</h3>
@@ -293,8 +421,10 @@ export function result(s:Run,network:boolean,host:boolean,id:number) {
       <div class="foot-actions">${button('drillBack','返回守卫图鉴','','back')}${button('retry','再练一次','primary','play')}</div>
       </div>`,'medium','drillBack')
   }
+  const self=s.players.find(p=>p.id===id)
   panel(won?name:'航程中断',won?'mail':'port',`<div class="stack end">
-    ${won?`${storyArt(ending(s)+1)}<p>${text}</p><p class="epilogue">${farewells[self.hero]}</p>`:`<p>${regions[s.stage.region].name}的潮水淹没了邮路。豆灯把信收进防水袋，等着下一次出发。</p>`}
+    ${!self?'<p>这是队友的航程。你未参加这一轮，图鉴和战绩不变。</p>':
+      won?`${storyArt(ending(s)+1)}<p>${text}</p><p class="epilogue">${farewells[self.hero]}</p>`:`<p>${regions[s.stage.region].name}的潮水淹没了邮路。豆灯把信收进防水袋，等着下一次出发。</p>`}
     <div class="records">${[['航程',s.depth+' 段'],['用时',duration(s.t)],['击败',s.kills],['守卫',s.bosses],['秘密',s.secrets],['遗物',Object.values(s.bag).reduce((a,b)=>a+b,0)]].map(([k,v])=>`<div>${k}<strong>${v}</strong></div>`).join('')}</div>
     ${s.players.map(p=>`<p>${escape(p.name)} · ${p.alt?sidearms[p.hero].name:heroes[p.hero].skills[0]}　伤害 ${Math.round(p.damage)}　击败 ${p.kills}　救援 ${p.rescues}</p>`).join('')}
     <p>种子 ${escape(s.seed)}${s.rule?' · '+dispatches[s.rule][0]:''}${network&&!host?' · 等待房主返回准备室':''}</p>

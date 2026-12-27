@@ -1,14 +1,71 @@
 import { heroes, sidearms } from './catalog.ts'
 import { aim, bullet, burst, danger, hit, nearest, restore } from './combat.ts'
+import { pearlCharge } from './relics.ts'
 import { B, distance, effect, living, shield, type Player, type Run } from './state.ts'
+
+const hammerRadius=120
+const coilRadius=220
+
+// 重锤的冲击波碰到敌人边缘就算命中，线圈要等敌人的中心进入范围。
+export function areaSkillReady(s:Run,p:Player) {
+  if(p.skill || !living(p) || p.hero!==1 && p.hero!==3) return false
+  return s.foes.some(e=>e.hp>0 && (p.hero===1?distance(p,e)<=hammerRadius+e.size:distance(p,e)<coilRadius))
+}
+
+export function skillCooldown(hero:number,rule:number,gear=0) {
+  return Math.round(heroes[hero].cd * (rule===5?0.5:1) / (1 + 0.16 * gear))
+}
+
+export function shotInterval(s: Run, p: Player) {
+  const b = s.bag
+  const speed = (s.tide==='ribbon' && p.floor<0?1.5:1) + 0.12 * (b.oil ?? 0) + (p.haste ? 0.6 * (b.flag ?? 0) : 0)
+  const weapon = p.alt ? sidearms[p.hero] : heroes[p.hero]
+  return Math.max(3, Math.round(weapon.interval * (s.rule===5?1.4:1) / speed))
+}
+
+export function shotAim(s:Run,p:Player) {
+  const target=nearest(s,p,380,p.face)
+  const face=target ? (target.x>=p.x ? 1 : -1) : p.face
+  return {target,face}
+}
+
+// 出手时保持枪口方向，连射间隔继续瞄准。冲刺优先，残影始终在身后。
+export function weaponFace(s:Run,p:Player) {
+  if(!living(p) || p.dash) return p.face
+  if(p.anim) return Math.sign(p.anim)
+  return p.input & B.fire ? shotAim(s,p).face : p.face
+}
+
+// 联机预演只改变本机角色的朝向、位移和冷却。攻击、伤害和免伤由正式战斗结算。
+export function startSkill(s: Run, p: Player, pressed: number) {
+  if (!(pressed & B.skill) || p.skill) return false
+  p.skill = skillCooldown(p.hero,s.rule,s.bag.gear)
+  if (s.bag.flag) p.haste = 180
+  if (p.hero === 4) {
+    // 普攻可向身后出剑，突袭仍按移动方向。没有明确方向时沿用当前朝向。
+    const dir=p.input & (B.left|B.right)
+    if (dir===B.left) p.face=-1
+    if (dir===B.right) p.face=1
+    p.dash = 17
+  }
+  return true
+}
+
+export function startUltimate(s: Run, p: Player, pressed: number) {
+  if (!(pressed & B.ult) || p.ult) return false
+  if (s.tide==='battery') p.skill=0
+  p.ult = Math.round(heroes[p.hero].ult * (s.tide==='battery'?.5:1) / (1 + 0.2 * (s.bag.battery ?? 0)))
+  return true
+}
 
 function fire(s: Run, p: Player) {
   const h = heroes[p.hero]
-  const target = nearest(s, p, 380, p.face)
+  const {target,face} = shotAim(s,p)
+  if (!p.dash) p.face=face
   const at = {x: p.x, y: p.y - 12}
   const angle = aim(at, target, p.face)
-  if (target && !p.dash) p.face = target.x >= p.x ? 1 : -1
-  p.anim = 6
+  // 射击姿态的正负号记录开火方向，绝对值是剩余帧数。移动和冲刺仍看 face。
+  p.anim = 6 * face
   effect(s, 'spark', at, h.light, '', Math.cos(angle), Math.sin(angle))
   if (p.alt) {
     const power=sidearms[p.hero].attack
@@ -86,32 +143,29 @@ export function weapons(s: Run, p: Player, input: number, pressed: number, jumpe
   const b = s.bag
   const at = {x: p.x, y: p.y - 12}
   if ((input & B.fire) && !p.shot) {
-    const attackSpeed = (s.tide==='ribbon' && p.floor<0?1.5:1) + 0.12 * (b.oil ?? 0) + (p.haste ? 0.6 * (b.flag ?? 0) : 0)
-    p.shot = Math.max(3, Math.round((p.alt?sidearms[p.hero]:h).interval * (s.rule===5?1.4:1) / attackSpeed))
+    p.shot = shotInterval(s,p)
     fire(s,p)
     if (++p.shots % 5 === 0) for (let i = 0; i < (b.echo ?? 0); i++) fire(s,p)
   }
-  if ((pressed & B.skill) && !p.skill) {
-    p.skill = Math.round(h.cd * (s.rule===5?0.5:1) / (1 + 0.16 * (b.gear ?? 0)))
-    if (b.flag) p.haste = 180
+  if (startSkill(s,p,pressed)) {
     if (s.stage.contract === 3) s.quest++
     effect(s, 'ring', p, h.color, '', 37)
     switch (p.hero) {
       case 0: p.volley = 11; break
-      case 1: burst(s,p,p,120,118,h.light,98); break
+      case 1: burst(s,p,p,hammerRadius,118,h.light,98); break
       case 2: {
         const angle = aim(at, nearest(s,p,420,p.face), p.face)
         for(let i=-4;i<=4;i++) bullet(s,p.id,at,angle+i*0.15,365,18,'toxin',h.light,70,2,5,0.065)
         break
       }
       case 3:
-        for (const e of s.foes) if (distance(p,e)<220) {
+        for (const e of s.foes) if (distance(p,e)<coilRadius) {
           hit(s,p,e,95)
-          if (!e.boss) e.stun = 90
+          if (!e.boss) e.stun = Math.max(e.stun, 90)
           effect(s,'line',p,h.light,'',e.x,e.y)
         }
         break
-      case 4: p.dash = 17; p.inv = 29; p.volley = 17; break
+      case 4: p.inv = Math.max(p.inv,29); p.volley = p.dash; break
       case 5: danger(s,'turret',p,1,261,18,377,p.id); break
     }
   }
@@ -123,9 +177,7 @@ export function weapons(s: Run, p: Player, input: number, pressed: number, jumpe
     if (p.hero === 4 && p.volley % 4 === 1) burst(s,p,p,52,43,h.light)
     p.volley--
   }
-  if ((pressed & B.ult) && !p.ult) {
-    if(s.tide==='battery') p.skill=0
-    p.ult = Math.round(h.ult * (s.tide==='battery'?.5:1) / (1 + 0.2 * (b.battery ?? 0)))
+  if (startUltimate(s,p,pressed)) {
     if (b.aurora) p.aurora=b.moon?540:360
     effect(s,'ring',p,h.light,'',116)
     effect(s,'text',p,h.light,h.skills[2])
@@ -141,7 +193,7 @@ export function weapons(s: Run, p: Player, input: number, pressed: number, jumpe
         for (let i=0;i<30;i++) bullet(s,p.id,at,i*Math.PI/15,288,19,'toxin',h.light,80,2,5,0.066)
         break
       case 3: p.active = 140; break
-      case 4: p.active = p.inv = 150; break
+      case 4: p.active = 150; break
       case 5: p.active = 170; break
     }
   }
@@ -158,9 +210,13 @@ export function weapons(s: Run, p: Player, input: number, pressed: number, jumpe
         burst(s,p,target,64,69,h.color,40)
       }
     }
-    if (p.hero === 4 && p.active % 9 === 0) {
-      effect(s,'slash',p,h.light,'',p.active%2?1:-1)
-      burst(s,p,p,79,34,h.color)
+    if (p.hero === 4) {
+      // 传送、敲钟和落水会重新设置保护时间，轮舞期间仍要免受攻击。
+      p.inv = Math.max(p.inv,p.active)
+      if (p.active % 9 === 0) {
+        effect(s,'slash',p,h.light,'',p.active%2?1:-1)
+        burst(s,p,p,79,34,h.color)
+      }
     }
     if (p.hero === 5 && p.active % 14 === 0) {
       const e = nearest(s, p, 430, p.face)
@@ -193,5 +249,5 @@ export function weapons(s: Run, p: Player, input: number, pressed: number, jumpe
   }
   if (s.t % 180 === 0 && b.tea) restore(s,p,2*b.tea+(b.seed?6:0))
   if (s.t % 60 === 0 && b.letter) restore(s,p,b.letter,false)
-  if (s.t % 480 === 0 && b.pearl) shield(p,b.pearl*(b.plate?30:15))
+  if (s.t % 480 === 0 && b.pearl) shield(p,pearlCharge(b,b.pearl))
 }

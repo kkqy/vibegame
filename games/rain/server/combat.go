@@ -1,9 +1,31 @@
 package rain
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"strconv"
 )
+
+func (p *player) downMessage() string {
+	return fmt.Sprintf("%dP %s 倒下了 · 靠近并按住交互施救", p.ID+1, p.Name)
+}
+
+func (p *player) pingMessage(title string) string {
+	return fmt.Sprintf("%dP %s · %s", p.ID+1, p.Name, title)
+}
+
+func (s *run) clearRescueNotices(p *player) {
+	down, call := p.downMessage(), p.pingMessage("请求救援")
+	s.Notices = slices.DeleteFunc(s.Notices, func(n notice) bool { return n.Text == down || n.Text == call })
+}
+
+func (s *run) revive(p *player, hp float64, inv int) {
+	p.HP, p.Inv, p.Revive = hp, inv, 0
+	// 旧存档也可能保留倒下前预按的跳跃。
+	p.JumpBuffer = 0
+	s.clearRescueNotices(p)
+}
 
 func (s *run) restore(p *player, amount float64, show bool) {
 	if p.HP == 0 {
@@ -37,12 +59,21 @@ func (s *run) hurt(p *player, amount float64) {
 		multiplier *= 1.28
 	}
 	damage := max(1, round(amount*multiplier*math.Pow(.72, float64(b["anchor"]))-float64(2*b["plate"])))
-	p.HP = max(0, p.HP-max(0, damage-p.Shield))
-	shatter := p.Shield > 0 && damage >= p.Shield && b["lens"] > 0 && b["stone"] > 0
-	p.Shield = max(0, p.Shield-damage)
+	blocked := min(damage, p.Shield)
+	before := math.Ceil(p.HP)
+	p.HP = max(0, p.HP-(damage-blocked))
+	p.Shield -= blocked
 	p.Inv = 41 + 21*b["watch"]
-	s.effect("down", p.point, "#ff696e", "−"+strconv.Itoa(int(damage)), 0, 0)
-	if shatter {
+	if blocked == damage {
+		s.effect("down", p.point, "#8deafd", "盾−"+strconv.Itoa(int(damage)), 0, 0)
+	} else {
+		label := "−" + strconv.Itoa(int(before-math.Ceil(p.HP)))
+		if blocked > 0 {
+			label = "破盾 " + label
+		}
+		s.effect("down", p.point, "#ff696e", label, 0, 0)
+	}
+	if blocked > 0 && p.Shield == 0 && b["lens"] > 0 && b["stone"] > 0 {
 		s.burst(p, p.point, 116, 62, "#8deafd", 68)
 	}
 	if b["flare"] > 0 {
@@ -65,7 +96,7 @@ func (s *run) hurt(p *player, amount float64) {
 		}
 		p.Dead++
 		p.Revive = 0
-		s.notify(p.Name+" 倒下了 · 靠近并按住交互施救", "#ff9d98", 185)
+		s.notify(p.downMessage(), "#ff9d98", 185)
 	}
 }
 
@@ -106,6 +137,20 @@ func (s *run) impact(e *enemy, amount float64, crit bool, color string) {
 		kind, color = "crit", "#ffcd56"
 	}
 	s.FX = append(s.FX, effect{point: point{e.X, e.Y - e.Size}, ID: s.nextID(), Target: e.ID, Type: kind, Color: color, Label: strconv.Itoa(int(amount)), TTL: 42})
+}
+
+// 点燃和毒雨共用持续伤害。刷新时保留下一跳的时间和已有的更长效果。
+func (e *enemy) ignite(owner, delay, count int) {
+	if e.Burn > 0 {
+		delay = (e.Burn-1)%30 + 1
+	}
+	if duration := delay + 30*(count-1); duration > e.Burn {
+		e.Burn, e.BurnBy = duration, new(owner)
+	}
+}
+
+func (s *run) leechLimited() bool {
+	return s.Mode == "endless" && s.Depth >= 15
 }
 
 func (s *run) hit(p *player, e *enemy, base float64, proc bool) {
@@ -166,14 +211,19 @@ func (s *run) hit(p *player, e *enemy, base float64, proc bool) {
 		power *= 1.35
 	}
 	damage := round(base * power)
-	p.Damage += min(damage, e.HP)
+	before := e.HP
 	e.HP -= damage
 	e.Credit, e.Hit = p.ID, 5
 	if b["hammer"] > 0 && e.HP/e.Max < min(.25, float64(b["hammer"])*.1) {
 		e.HP = 0
 	}
+	p.Damage += before - max(0, e.HP)
 	if b["leech"] > 0 {
-		s.restore(p, damage*.02*float64(b["leech"]), false)
+		drain := damage
+		if s.leechLimited() {
+			drain = min(damage, base*1.5)
+		}
+		s.restore(p, drain*.02*float64(b["leech"]), false)
 	}
 	s.impact(e, damage, crit, "#ffffff")
 	if !proc {
@@ -183,7 +233,7 @@ func (s *run) hit(p *player, e *enemy, base float64, proc bool) {
 		e.Slow = 60 * b["frost"]
 	}
 	if b["ember"] > 0 {
-		e.Burn = 145
+		e.ignite(p.ID, 25, 5)
 	}
 	p.Hits++
 	if b["harpoon"] > 0 && p.Hits%7 == 0 {

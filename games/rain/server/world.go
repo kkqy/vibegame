@@ -337,5 +337,10 @@ func makeStage(key, mode string, depth, detour int, black bool) *stage {
 		}
 		put("express", post.X, post.Y, index, "")
 	}
+	// 猎潮行动不必原地等精英。倒数第二个空高台避开滑索和萤火旗，追加到末尾保留存档里的设施编号。
+	if m.Contract == 5 && !slices.ContainsFunc(m.Sites, func(o site) bool { return o.Kind == "trial" }) {
+		roof := roofs[len(roofs)-2]
+		put("trial", roof.X, roof.Y, 0, "")
+	}
 	return m
 }

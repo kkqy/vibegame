@@ -11,13 +11,18 @@ func (s *run) fire(p *player) {
 	target := s.nearest(p.point, 380, p.Face)
 	at := point{p.X, p.Y - 12}
 	angle := aim(at, target, p.Face)
-	if target != nil && p.Dash == 0 {
-		p.Face = 1
+	face := p.Face
+	if target != nil {
+		face = 1
 		if target.X < p.X {
-			p.Face = -1
+			face = -1
 		}
 	}
-	p.Anim = 6
+	if p.Dash == 0 {
+		p.Face = face
+	}
+	// 正负号记录开火方向，绝对值是射击姿态的剩余帧数，不改变移动朝向。
+	p.Anim = 6 * int(face)
 	s.effect("spark", at, h.Light, "", math.Cos(angle), math.Sin(angle))
 	power := h.Attack
 	if p.Alt {
@@ -170,13 +175,20 @@ func (s *run) weapons(p *player, input, pressed int, jumped bool) {
 				if p.distance(e.point) < 220 {
 					s.hit(p, e, 95, false)
 					if !e.Boss {
-						e.Stun = 90
+						e.Stun = max(e.Stun, 90)
 					}
 					s.effect("line", p.point, h.Light, "", e.X, e.Y)
 				}
 			}
 		case 4:
-			p.Dash, p.Inv, p.Volley = 17, 29, 17
+			// 普攻可向身后出剑，突袭仍按移动方向。没有明确方向时沿用当前朝向。
+			switch input & (left | right) {
+			case left:
+				p.Face = -1
+			case right:
+				p.Face = 1
+			}
+			p.Dash, p.Inv, p.Volley = 17, max(p.Inv, 29), 17
 		case 5:
 			s.danger("turret", p.point, 1, 261, 18, 377, p.ID)
 		}
@@ -231,7 +243,7 @@ func (s *run) weapons(p *player, input, pressed int, jumped bool) {
 		case 3:
 			p.Active = 140
 		case 4:
-			p.Active, p.Inv = 150, 150
+			p.Active = 150
 		case 5:
 			p.Active = 170
 		}
@@ -254,9 +266,13 @@ func (s *run) weapons(p *player, input, pressed int, jumped bool) {
 				s.burst(p, target.point, 64, 69, h.Color, 40)
 			}
 		}
-		if p.Hero == 4 && p.Active%9 == 0 {
-			s.effect("slash", p.point, h.Light, "", float64(p.Active%2*2-1), 0)
-			s.burst(p, p.point, 79, 34, h.Color, 0)
+		if p.Hero == 4 {
+			// 传送、敲钟和落水会重新设置保护时间，轮舞期间仍要免受攻击。
+			p.Inv = max(p.Inv, p.Active)
+			if p.Active%9 == 0 {
+				s.effect("slash", p.point, h.Light, "", float64(p.Active%2*2-1), 0)
+				s.burst(p, p.point, 79, 34, h.Color, 0)
+			}
 		}
 		if p.Hero == 5 && p.Active%14 == 0 {
 			if e := s.nearest(p.point, 430, p.Face); e != nil {
@@ -316,10 +332,13 @@ func (s *run) weapons(p *player, input, pressed int, jumped bool) {
 		s.restore(p, float64(b["letter"]), false)
 	}
 	if s.T%480 == 0 && b["pearl"] > 0 {
-		amount := 15 * b["pearl"]
-		if b["plate"] > 0 {
-			amount *= 2
-		}
-		p.shield(float64(amount), 60)
+		p.shield(float64(s.pearlCharge()), 60)
 	}
+}
+
+func (s *run) pearlCharge() int {
+	if s.Bag["plate"] > 0 {
+		return 30 * s.Bag["pearl"]
+	}
+	return 15 * s.Bag["pearl"]
 }

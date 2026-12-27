@@ -1,9 +1,9 @@
 import { regions } from './catalog.ts'
 import { restore } from './combat.ts'
 import { flying, spawn, spawnNear } from './foes.ts'
-import { collect } from './rewards.ts'
+import { collect, reward } from './rewards.ts'
 import { cost, distance, effect, living, near, notice, type Enemy, type Player, type Run } from './state.ts'
-import { expressRoutes, prize, roll, type Point, type Site } from './world.ts'
+import { expressRoutes, roll, type Point, type Site } from './world.ts'
 
 export const jobs=['守护信号','追回邮袋','收集邮戳']
 export const stationGoal=(s:Run)=>s.detour?0:s.depth===1?1:2
@@ -12,12 +12,23 @@ export function signalKeeper(players:Player[],site:Site) {
   return players.find(p=>living(p) && near(p,site,111,100))
 }
 
+export function letterBox(s:Run) {
+  return s.stage.sites.find((o,i)=>o.kind==='altar' && !s.found.includes(i))
+}
+
 export function objective(s:Run) {
   if(s.phase==='boss') return '击败'+s.foes.filter(e=>e.boss && e.hp>0).map(e=>regions[e.kind].boss).join('、')
   const station=s.station
   const site=s.stage.sites[station.active]
-  if (s.phase==='clear') return s.solved && !s.detour?'东侧暗门已开启':'回到渡口大钟'
-  if (s.detour) return s.solved && !s.found.includes(s.stage.sites.findIndex(o=>o.kind==='altar'))?'取出海底回信':'寻找星盘或敲响大钟'
+  if (s.detour) {
+    const box=letterBox(s)
+    if (s.solved && box) return '取出海底回信'
+    if (s.phase!=='clear') return box?'寻找星盘或敲响大钟':'敲响渡口大钟'
+  }
+  if (s.phase==='clear') {
+    if(s.solved && !s.detour) return '东侧暗门已开启'
+    return s.stage.sites.some(o=>o.kind==='sail')?'在渡口选择航线':'回到渡口大钟'
+  }
   if (site) {
     if(site.value===0) {
       const keeper=signalKeeper(s.players,site)
@@ -46,11 +57,17 @@ export function waypoint(s:Run,p:Player):Site|Enemy|Point {
     return stops.reduce((a,b)=>distance(p,a)<distance(p,b)?a:b)
   }
   if (s.detour && s.solved) {
-    const altar=stage.sites.find((o,i)=>o.kind==='altar' && !s.found.includes(i))
+    const altar=letterBox(s)
     if(altar) return altar
   }
   if (s.phase==='clear' && s.solved && !s.detour) return stage.sites.find(o=>o.kind==='secret')!
   return stage.sites.find(o=>o.kind==='gate')!
+}
+
+// 邮戳和起跳提示共用这两处落脚点，先中层，后高台。
+export function stampSteps(s:Run,site:Site) {
+  const above=s.stage.ground.filter(o=>o.y<site.y && Math.abs(o.x+o.w/2-site.x)<119 && o.kind!=='ground')
+  return above.slice(0,2).map(o=>({x:o.x+o.w/2+(o.x>site.x-70?-33:33),y:o.y}))
 }
 
 export function beginJob(s:Run,site:Site) {
@@ -70,9 +87,8 @@ export function beginJob(s:Run,site:Site) {
     work.target=thief.id
     notice(s,'追回邮袋 · 击败头顶有信封的精英','#ffda8a',226)
   } else {
-    const above=s.stage.ground.filter(o=>o.y<y && Math.abs(o.x+o.w/2-x)<119 && o.kind!=='ground')
-    work.marks=[{x:x-67,y:y-18},...above.slice(0,2).map(o=>({x:o.x+o.w/2+(o.x>x-70?-33:33),y:o.y-26}))]
-    notice(s,'收集三枚邮戳 · 看看上方的平台','#ffda8a',210)
+    work.marks=[{x:x-67,y:y-18},...stampSteps(s,site).map(o=>({x:o.x,y:o.y-26}))]
+    notice(s,'收集三枚邮戳 · 先落在中层，再往上跳','#ffda8a',210)
   }
 }
 
@@ -94,7 +110,7 @@ export function advanceJobs(s:Run,allies:Player[]) {
         s.found.push(route.site)
         s.stats.races=(s.stats.races??0)|1<<type
         delete s.express
-        collect(s,prize(s.rng,2))
+        collect(s,reward(s,2))
         notice(s,'萤火专递 · '+expressRoutes[type].title+'送达','#ffdd8d',245)
       }
     }
@@ -137,7 +153,7 @@ export function advanceJobs(s:Run,allies:Player[]) {
   w.active=-1
   w.target=-1
   s.gold+=cost(s,18)
-  if (w.lit===3) collect(s,prize(s.rng,2))
+  if (w.lit===3) collect(s,reward(s,2))
   effect(s,'loot',site,'#8affe5','邮路接通')
   notice(s,w.lit===3?'全线点亮 · 额外获得史诗以上遗物':w.lit>=stationGoal(s)?
     '邮路接通 · 可以去敲响渡口大钟了':'邮站点亮 · 再接通一座邮站','#98ffdd',241)

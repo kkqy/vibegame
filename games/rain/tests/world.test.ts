@@ -43,6 +43,12 @@ test('最慢信使不装备遗物也能在两侧往返，每个交互点都有�
         base.some(q => Math.abs(q.y - tile.y) < 80 && q.x < site.x && q.x + q.w > site.x))), '不可达 ' + i + site.kind)
     }
     assert.equal(map.sites.filter(o => o.kind === 'bell').length, map.region >= 9 ? 0 : 3)
+    if(map.contract===5) {
+      const trials=map.sites.filter(o=>o.kind==='trial')
+      assert.equal(trials.length,1,'猎潮行动需要一处黑潮挑战')
+      const [trial]=trials
+      assert.ok(map.sites.every(o=>o===trial || Math.abs(o.x-trial.x)>68 || Math.abs(o.y-trial.y)>58),'挑战点不能与其他设施共用交互范围')
+    }
     const lamps=map.sites.filter(o=>o.kind==='lamp')
     assert.equal(lamps.length,map.region>=9?0:4)
     if(map.vault) {

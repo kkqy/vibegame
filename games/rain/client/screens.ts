@@ -1,7 +1,10 @@
 import { player } from '#platform/session'
 import { difficulties, dispatches, dispatchId, heroes, modes, regions, sidearms } from '../shared/catalog.ts'
+import { baseSpeed } from '../shared/motion.ts'
+import { skillCooldown } from '../shared/weapons.ts'
 import type { Lobby } from '../shared/protocol.ts'
-import type { Run, Voyage } from '../shared/state.ts'
+import type { Run, Seat, Voyage } from '../shared/state.ts'
+import { makeStage } from '../shared/world.ts'
 import { mix } from './audio.ts'
 import { signatures } from '../shared/foes.ts'
 import { guardNotes } from './beasts.ts'
@@ -47,24 +50,32 @@ function armoryButton(index:number,alt=false) {
   return button('armory','武器箱<span> · '+name+'</span>','toolbox','port')
 }
 
-export function heroSheet(index:number,alt:boolean) {
-  const h=heroes[index]
-  panel('信使档案','single',`<div class="picker">${preview(index,alt)}
-    <p>战技冷却 ${h.cd/60} 秒　·　绝技冷却 ${h.ult/60} 秒</p>
-    ${button('back','返回选人','primary','back')}</div>`,'small')
-  animatePreview(0)
+export function setupRule(s:Setup) {
+  // 演练和待加入的房间不沿用上次出发时的特派。
+  return s.kind==='drill'||s.kind==='join'?0:dispatchId(s.seed.trim())
+}
+
+export function heroStats(s:Setup) {
+  const index=s.crew[s.slot], h=heroes[index], rule=setupRule(s)
+  return `<div class="stats"><span>生命 <strong>${h.hp}</strong></span><span>移速 <strong>${baseSpeed(index,rule)}</strong></span></div>
+    <p class="cooldowns"><span>战技冷却 ${skillCooldown(index,rule)/60} 秒</span> <span>绝技冷却 ${h.ult/60} 秒</span></p>`
+}
+
+export function heroSheet(s:Setup) {
+  panel('信使档案','single',`<div class="picker">${preview(s)}
+    ${button('back','返回选人','primary','back')}</div>`,'small hero-sheet')
 }
 
 function portrait(index:number) {
   return `<div class="avatar" style="background-position:${index%3*50}% ${index<3?0:100}%"></div>`
 }
 
-function preview(index:number,alt:boolean) {
-  const h=heroes[index]
+function preview(s:Setup) {
+  const index=s.crew[s.slot], h=heroes[index], alt=s.alts[s.slot]
   return `<div class="preview" style="--hero:${h.color}">
     <div class="portrait">${portrait(index)}</div>
     <div class="bio"><h3>${h.name}<span>${h.role}</span></h3><p>${h.story}</p>
-      <div class="stats"><span>生命 <strong>${h.hp}</strong></span><span>移速 <strong>${h.speed}</strong></span></div>
+      <div class="hero-values">${heroStats(s)}</div>
       <button data-action="heroSheet" class="hero-more">${icon('book')} 技能详情</button></div>
     </div>
     <div class="skill-list">${h.skills.map((name,i)=>`<div><em>${['普攻','战技','绝技'][i]}</em><strong>${!i && alt?sidearms[index].name:name}</strong><span>${!i && alt?sidearms[index].tip:h.tips[i]}</span></div>`).join('')}</div>`
@@ -88,7 +99,8 @@ export function daily(s:Setup) {
 export function setup(s:Setup) {
   const team=s.kind==='duo', network=s.kind==='create'||s.kind==='join', joining=s.kind==='join'
   const hero=s.crew[s.slot]
-  const rule=dispatchId(s.seed)
+  const rule=setupRule(s)
+  const date=s.seed.trim().slice(3)
   const drill=s.kind==='drill'
   const name={single:'单人启程',duo:'本地双人',create:'创建房间',join:'加入房间',drill:'守卫演练'}[s.kind]
   const slot=team? `<div class="seg compact">${s.crew.map((h,i)=>button('slot:'+i,`${i+1}P · ${heroes[h].name}`,s.slot===i?'active':'')).join('')}</div>`:'<h3>选择信使</h3>'
@@ -97,20 +109,20 @@ export function setup(s:Setup) {
         <p>${difficulties[s.difficulty].hint}</p></div>`
   panel(name,team?'duo':network?'online':'single',
   `<div class="setup-grid">
-    <div class="picker"><div class="section-title">${slot}<small>${team?'切换玩家，分别选人':'6 名信使'}</small></div>
-      ${roster(hero,team?s.crew[1-s.slot]:-1)}${preview(hero,s.alts[s.slot])}</div>
+    <div class="picker"><div class="section-title">${slot}<small>${team?(settings.touch?'1P 触屏　2P 键盘或手柄':'切换玩家，分别选人'):'6 名信使'}</small></div>
+      ${roster(hero,team?s.crew[1-s.slot]:-1)}${preview(s)}
+      ${drill?'<p>单人练习，使用初始装备。保留当前航程。</p>':''}</div>
     <div class="route">
       ${fields}
       ${drill?`<div class="drill-info"><h3>${regions[s.guardian].boss} · ${signatures[s.guardian]}</h3>
         <p>${guardNotes[s.guardian]}</p></div>${difficulty}
-        <div><h3>最快击败 · ${drillRecord(s.guardian,s.difficulty,hero,s.alts[s.slot])}</h3>
-        <p>单人练习，使用初始装备。保留当前航程。</p></div>`:
+        <div><h3>最快击败 · ${drillRecord(s.guardian,s.difficulty,hero,s.alts[s.slot])}</h3></div>`:
       joining?`<label class="code-field"><span>房间码</span><input id="code" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" value="${escape(s.code)}" placeholder="ABCDE"></label><p>输入房主分享的五位房间码。</p>`:
-      `<div><h3>选择航线</h3>
+      `<div><h3>航线</h3>
       <div class="seg modes">${button('mode:story','剧情模式',s.mode==='story'?'active':'','mail')}${button('mode:endless','无尽模式',s.mode==='endless'?'active':'','endless')}</div>
       <p>${s.mode==='story'?'穿过五片海域，为最后的灯塔送信。':'每五段选择新航线。第十段起迎战双守卫。'}</p></div>
       ${difficulty}
-      <div class="inline seed-row"><label for="seed">${rule?'今日特派':'地图种子'}</label>
+      <div class="inline seed-row">${rule?`<span>${date===new Date().toISOString().slice(0,10)?'今日特派':date}</span>`:'<label for="seed">地图种子</label>'}
         ${rule?`<strong>${dispatches[rule][0]}</strong>`:`<input id="seed" maxlength="24" value="${escape(s.seed)}" autocomplete="off" placeholder="留空随机">`}
         ${rule?button('freeSeed','自选'):button('daily','今日','today','star')}</div>`}
       <div class="foot-actions">${button('help','操作指南','','book')}${button('launch',drill?'开始演练':network?name:'开始航程','primary','play')}</div>
@@ -120,38 +132,84 @@ export function setup(s:Setup) {
   animatePreview(0)
 }
 
-export function chooseVoyage(voyages:Run[]) {
-  panel('继续航程','play',`<div class="stack">${voyages.map((s,i)=>
-    button('resume:'+i,`${s.players.length===1?'单人':'双人'} · ${regions[s.stage.region].name} · 第 ${s.depth} 段`,'',s.players.length===1?'single':'duo')
-  ).join('')}</div>`,'small')
+type Progress=Pick<Run,'depth'|'phase'|'t'|'detour'|'black'>
+type VoyageEntry=Voyage & {code:string,seat:number,played:boolean,crew:Seat[],run:Progress|null}
+
+function voyageButton(s:Run|VoyageEntry,index:number) {
+  const local='players' in s
+  const run=local?s:s.run
+  const action=local?'resume:'+index:'reconnect:'+s.code
+  const badge=local?(s.players.length===1?'单人':'双人'):s.code
+  const self=local?s.players[0]:s.crew.find(p=>p.id===s.seat)!
+  const companions=local?'':s.crew.filter(p=>p!==self).map(p=>`<span>${escape(p.name)}</span>`).join('、')
+  const names=local?s.players.map(p=>heroes[p.hero].name).join('、'):(self.id+1)+'P '+heroes[self.hero].name
+  let place='准备室'
+  let phase=''
+  if(run) {
+    const region=local?s.stage.region:makeStage(s.seed,s.mode,run.depth,run.detour,run.black).region
+    phase={roam:'',boss:'守卫战',clear:'待启航',lost:'已中断',won:'已送达'}[run.phase]
+    if(!local && !s.played && (run.phase==='won'||run.phase==='lost')) phase+=' · 你未参加'
+    place=regions[region].name+' · 第 '+run.depth+' 段'
+  }
+  const note=[phase,companions && '队友 '+companions,'种子 '+escape(s.seed)].filter(Boolean).map(s=>'<span>'+s+'</span>').join('')
+  return button(action,`
+    <canvas width="34" height="36" data-face="${self.hero}"></canvas>
+    <span>${place}</span><b>${escape(badge)}</b>
+    <small>${names}　${s.mode==='story'?'剧情':'无尽'}·${difficulties[s.difficulty].name}</small>
+    <small class="time">${run?duration(run.t):''}</small>
+    <small class="crew-note">${note}</small>`,'voyage-slot')
 }
 
-export function online() {
-  panel('联机合作','online',`<div class="stack">
-    <p>与最多 3 名同伴一起送信。全员离线后航程暂停，登录原账号就能继续。</p>
-    ${player.matches.map((code,i)=>button('reconnect:'+code,'重返房间 · '+escape(code),i?'':'primary','play')).join('')}
-    ${button('create','创建房间',player.matches.length?'':'primary','port')}
-    ${button('join','加入房间','','online')}</div>`,'small')
+export function chooseVoyage(voyages:Run[]) {
+  panel('继续航程','play',`<div class="stack voyages">${voyages.map(voyageButton).join('')}</div>`,'voyage-list')
+  faces()
+}
+
+export async function online() {
+  panel('联机合作','online',`
+    <div class="stack voyages">${player.matches.map(code=>button('reconnect:'+code,'重返房间 · '+escape(code),'','play')).join('')}</div>
+    <p>最多 4 人同行，全员离线后航程暂停。</p>
+    <div class="seg">${button('create','创建房间',player.matches.length?'':'primary','port')}${button('join','加入房间','','online')}</div>`,'voyage-list')
+  // 先用随页面送来的房间码，等自己的航程摘要返回后再补充详情。
+  const list=layer.querySelector<HTMLElement>('.voyages')!
+  const entries:VoyageEntry[]|null=await fetch('/api/rain/voyages').then(r=>r.ok?r.json():null).catch(()=>null)
+  if(!entries || !list.isConnected) return
+  const focused=list.querySelector<HTMLElement>(':focus')?.dataset.action
+  player.matches=entries.map(e=>e.code)
+  layer.querySelector('[data-action="create"]')!.classList.toggle('primary',entries.length===0)
+  list.innerHTML=entries.map(voyageButton).join('')
+  faces()
+  if(focused) list.querySelector<HTMLButtonElement>(`[data-action="${focused}"]`)?.focus()
 }
 
 export function lobby(info:Lobby,id:number) {
   const self=info.crew.find(p=>p.id===id)!
   const rule=dispatchId(info.seed)
   const host=info.host===id
-  panel('出航准备','online',`<div class="lobby">
-    <div class="room-code"><span>房间码</span><strong>${info.code}</strong>${tool('copy','copy','复制邀请链接')}</div>
-    <p>${modes[info.mode]}　/　${difficulties[info.difficulty].name}　/　种子 ${escape(info.seed)}</p>
-    ${rule?`<p class="daily-effect">${dispatches[rule].join('　')}</p>`:''}
-    <div class="crew">${[0,1,2,3].map(i=>{
-      const m=info.crew.find(m=>m.id===i)
-      return m?`<div class="member">${portrait(m.hero)}
-        <span>${escape(m.name)}${m.id===id?'（你）':''}</span>
-        <small>${m.alt?sidearms[m.hero].name:heroes[m.hero].skills[0]}</small><em>${!m.online?'掉线':m.id===info.host?'房主':m.ready?'已准备':'准备中'}</em></div>`:'<div class="member empty">等待信使</div>'
-    }).join('')}</div>
+  const crew=[0,1,2,3].map(i=>{
+    const m=info.crew.find(m=>m.id===i)
+    return m?`<div class="member">${portrait(m.hero)}
+      <span>${escape(m.name)}${m.id===id?'（你）':''}</span>
+      <small>${m.alt?sidearms[m.hero].name:heroes[m.hero].skills[0]}</small><em>${!m.online?'掉线':m.id===info.host?'房主':m.ready?'已准备':'准备中'}</em></div>`:'<div class="member empty">等待信使</div>'
+  }).join('')
+  // 队友换人时只更新席位，保留本人正按住的按钮。
+  const key=[info.code,self.hero,!!self.alt,host,self.ready].join('-')
+  const current=layer.querySelector<HTMLElement>('.lobby')
+  if(current?.dataset.self===key) {
+    current.querySelector('.crew')!.innerHTML=crew
+    return
+  }
+  panel('出航准备','online',`<div class="lobby" data-self="${key}">
+    <div class="lobby-info">
+      <div class="room-code"><span>房间码</span><strong>${info.code}</strong>${tool('copy','copy','复制邀请链接')}</div>
+      <div><p><span>${modes[info.mode]} · ${difficulties[info.difficulty].name}</span>　<span>种子 ${escape(info.seed)}</span></p>
+        ${rule?`<p class="daily-effect">${dispatches[rule].join('　')}</p>`:''}</div>
+    </div>
+    <div class="crew">${crew}</div>
     ${roster(self.hero,-1,'switchHero')}
     <div class="foot-actions">${button('leave','退出房间','','back')}
       ${button(host?'start':'ready',host?'开始航程':self.ready?'取消准备':'准备就绪','primary',host?'play':'check')}</div>
-    </div>`,'medium','leave',armoryButton(self.hero,self.alt))
+    </div>`,'medium ready-room','leave',armoryButton(self.hero,self.alt))
   faces()
 }
 
@@ -164,7 +222,7 @@ export function controls(edit:boolean) {
     `<h3>追着潮水向东</h3><p>在红色邮站接任务。第一章点亮一座，之后每章点亮两座。敲响东边的大钟，击败守卫再启程。</p>
     <h3>战斗与探索</h3><p>按住普攻自动瞄准。空中可再跳一次，冲刺时短暂无敌。下落能穿过平台。</p>
     <p>高台上有双向滑索。经过金色邮包时按交互收件，收齐三只可得史诗或传说遗物。</p>
-    <p>本地双人接一只手柄时由 2P 使用。接两只时按连接顺序分配。</p>
+    <p>本地双人时，触屏按键控制 1P。一只手柄由 2P 使用，两只手柄按连接顺序分配。</p>
     <p>靠近队友按住交互施救。标记附近设施可以招呼队友，倒下时也能呼救。贝币、经验和遗物全队共享。</p>
     <p>按 <kbd>Tab</kbd> 查看地图和背包，按 <kbd>Esc</kbd> 打开菜单。单人可用空格跳跃。</p>`}
     ${button('back','返回','primary','back')}</div></div>`,'medium guide')
@@ -178,5 +236,5 @@ export function preferences() {
     ${(['music','sound'] as const).map(k=>`<label>${k==='music'?'背景音乐':'游戏音效'}<input type="range" min="0" max="100" id="${k}" value="${mix[k]}"><output>${mix[k]}%</output></label>`).join('')}
     <div class="options">${toggles.map(([id,title])=>`<button aria-pressed="${settings[id]}" data-action="toggle:${id}">${title}<b>${settings[id]?'开':'关'}</b></button>`).join('')}</div>
     <div class="foot-actions">${button('keys','修改按键')}${button('help','操作指南','','book')}${button('back','完成','primary','check')}</div>
-    </div>`,'medium')
+    </div>`,'medium','back',tool('mute',mix.muted?'mute':'sound',mix.muted?'恢复声音':'静音'))
 }

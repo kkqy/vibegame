@@ -55,6 +55,8 @@ let timer=0
 export function toast(message:string) {
   const div=document.querySelector<HTMLElement>('#toast')!
   div.textContent=message
+  const clear=()=>{if(div.textContent===message) div.textContent=''}
   clearTimeout(timer)
-  timer=window.setTimeout(()=>div.textContent='',3100)
+  timer=window.setTimeout(clear,3100)
+  return clear
 }

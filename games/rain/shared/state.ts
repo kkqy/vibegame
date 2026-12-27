@@ -5,7 +5,15 @@ import type { Point, Stage } from './world.ts'
 export const rescueWindow=30*60
 export const B = {
   left: 1, right: 2, jump: 4, down: 8, fire: 16, skill: 32, ult: 64, dash: 128, use: 256,
-  one: 512, two: 1024, three: 2048, reroll: 4096, cancel: 8192, ping: 16384
+  one: 512, two: 1024, three: 2048, reroll: 4096, cancel: 8192, ping: 16384, refine: 32768,
+  cursor: 65536, confirm: 262144, rescueOnly: 524288
+}
+// 第 17、18 位合起来表示光标位置。0 不动，1～3 对应各张卡。
+export const cursorMask=B.cursor*3
+// 短按也算一次操作。换向时仍按住的方向优先，松开的旧方向不能抵消转身。
+export function mergeInput(held:number,taps:number) {
+  if(held & (B.left|B.right)) taps&=~(B.left|B.right)
+  return held|taps
 }
 export type Seat = { id: number, name: string, hero: number, alt?: boolean }
 export type Voyage = { mode: Mode, seed: string, difficulty: number }
@@ -19,7 +27,7 @@ export type Player = Seat & Unit & {
 }
 export type Enemy = Unit & {
   kind: number, elite: number, boss: boolean, age: number, cd: number, wind: number, move: number,
-  tx: number, ty: number, slow: number, burn: number, stun: number, hit: number, credit: number,
+  tx: number, ty: number, slow: number, burn: number, burnBy?: number, stun: number, hit: number, credit: number,
   size: number, action: number, phase: number, cycle: number
 }
 export type Bullet = Point & {
@@ -42,8 +50,8 @@ export type Run = Voyage & {
   stage: Stage, players: Player[], foes: Enemy[], bullets: Bullet[], dangers: Danger[], drops: Pickup[],
   fx: Effect[], bag: Bag, gold: number, xp: number, level: number, growth: number, kills: number,
   express?:{next:number,until:number}, airmail: number[], charts: number, lights: number, vaultSeen: boolean, progress: number, quest: number, solved: boolean, lens: number[], found: number[], letters: number,
-  phase: 'roam' | 'boss' | 'clear' | 'lost' | 'won', offer: Offer | null, nextSpawn: number,
-  notices: { text: string, until: number, color: string }[], trial: number,
+  phase: 'roam' | 'boss' | 'clear' | 'lost' | 'won', offer: Offer | null, refinedDepth?: number, nextSpawn: number,
+  notices: { text: string, until: number, color: string }[], trial: number, pausedTrial?: number,
   visited: number[], diary: number[], replies:number[], bestiary: number[], loot: Relic[], secrets: number, bosses: number,
   station: { active: number, lit: number, signal: number, marks: Point[], target: number },
   relay: boolean, readNote: boolean, waiting: number, alerted: number[], charge: number, stats: { races?:number, mastery:number[], chests: number, sails: number, elite: number, combos: string[] }

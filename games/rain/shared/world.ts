@@ -203,6 +203,11 @@ export function makeStage(key: string, mode: Mode, depth: number, detour = 0, bl
     express={site:sites.length,rings}
     site('express',post.x,post.y,route)
   }
+  // 猎潮行动不必原地等精英。倒数第二个空高台避开滑索和萤火旗，追加到末尾保留存档里的设施编号。
+  if(contract===5 && !sites.some(o=>o.kind==='trial')) {
+    const roof=roofs[roofs.length-2]
+    site('trial',roof.x,roof.y)
+  }
   return {
     seed, region, width, partner, express, track:[start,end], parcels, ground, sites, weather:black?6:climate, vault,
     contract, puzzle, hidden, layout, hazard, goal, entrance, patrols

@@ -10,14 +10,17 @@ const scenes=['shore','storm','beyond'].map(name=>{
   return img
 })
 
-function cable(c:Pen,x:number,y:number,x2:number,y2:number,sag:number,color:string) {
-  for (let i=x;i<x2;i++) {
+function cable(c:Pen,x:number,y:number,x2:number,y2:number,sag:number,color:string,width=x2) {
+  // 从原端点计算弧度和灯泡位置，只画镜头内的一段。
+  c.fillStyle=color
+  for (let i=Math.max(-1,x);i<x2 && i<=width;i++) {
     const f=(i-x)/(x2-x)
     const height=y+(y2-y)*f+4*f*(1-f)*sag
-    rect(c,color,i,height,1,1)
+    c.fillRect(Math.round(i),Math.round(height),1,1)
     if(i%41===0) {
       rect(c,color,i-1,height-1,3,4)
       rect(c,'#f4cb829e',i,height+2,1,2)
+      c.fillStyle=color
     }
   }
 }
@@ -124,15 +127,30 @@ function terrain(c:Pen,a:Region,o:Platform,seed:number) {
 
 const tiles=document.createElement('canvas')
 let lastSeed=-1
-function drawTiles(map:Stage) {
-  if (map.seed===lastSeed) return
-  lastSeed=map.seed
-  tiles.width=map.width
-  tiles.height=676
-  const c=tiles.getContext('2d')!
-  for (const o of map.ground) {
-    if(o.kind==='cave' && map.vault && o.x+78===map.vault.x && o.y===map.vault.y) continue
-    terrain(c,regions[map.region],o,o.x*2.341+map.seed%587)
+const spanWidth=512
+const spans=new Set<number>()
+function drawTiles(map:Stage,x:number,w:number) {
+  if(map.seed!==lastSeed) {
+    lastSeed=map.seed
+    tiles.width=map.width
+    tiles.height=676
+    spans.clear()
+  }
+  // 只生成镜头第一次经过的区段。分界处沿用地图的绘制顺序，保留跨区的电缆。
+  for(let left=Math.floor(x/spanWidth)*spanWidth;left<x+w;left+=spanWidth) {
+    if(spans.has(left)) continue
+    spans.add(left)
+    const c=tiles.getContext('2d')!
+    c.save()
+    c.beginPath()
+    c.rect(left,0,spanWidth,tiles.height)
+    c.clip()
+    for(const o of map.ground) {
+      if(o.x+o.w+40<left || o.x-4>=left+spanWidth) continue
+      if(o.kind==='cave' && map.vault && o.x+78===map.vault.x && o.y===map.vault.y) continue
+      terrain(c,regions[map.region],o,o.x*2.341+map.seed%587)
+    }
+    c.restore()
   }
 }
 
@@ -145,15 +163,17 @@ function skyline(c:Pen,s:Run,a:Region,x:number,y:number,w:number,h:number) {
     const r=noise(i+s.stage.region*18+26)
     const u=Math.round(i*167-offset)
     const v=Math.round(y0-r*h*.51)
-    rect(c,shade,u,v,12,h)
-    rect(c,shade,u+24,v+15,6,h)
-    rect(c,shade,u-3,v+9,37,6)
-    rect(c,shade,u-3,v+60,37,6)
-    for(let k=1;k<4;k++) {
-      line(c,shade,u+9,v+53*k-32,u+24,v+53*k-4,3)
-      line(c,shade,u+24,v+53*k-32,u+9,v+53*k-4,3)
+    if(u+34>0 && u-3<w) {
+      rect(c,shade,u,v,12,h)
+      rect(c,shade,u+24,v+15,6,h)
+      rect(c,shade,u-3,v+9,37,6)
+      rect(c,shade,u-3,v+60,37,6)
+      for(let k=1;k<4;k++) {
+        line(c,shade,u+9,v+53*k-32,u+24,v+53*k-4,3)
+        line(c,shade,u+24,v+53*k-32,u+9,v+53*k-4,3)
+      }
+      rect(c,shade,u+2,v-24,2,24)
     }
-    rect(c,shade,u+2,v-24,2,24)
     if (a.theme==='forest' || a.theme==='post') {
       for(let j=0;j<23;j++) {
         const q=noise(j+i*7)
@@ -162,8 +182,8 @@ function skyline(c:Pen,s:Run,a:Region,x:number,y:number,w:number,h:number) {
       }
     } else {
       const end=y0-noise(i+1+s.stage.region*18+26)*h*.51
-      cable(c,u+5,v-16,u+172,end-16,34,shade)
-      cable(c,u+5,v-11,u+172,end-11,51,shade)
+      cable(c,u+5,v-16,u+172,end-16,34,shade,w)
+      cable(c,u+5,v-11,u+172,end-11,51,shade,w)
       rect(c,a.accent,u+2,v-24,2,2)
     }
   }
@@ -199,7 +219,7 @@ export function background(c:Pen,s:Run,x:number,y:number,w:number,h:number,still
     else rect(c,area.accent,xx,yy)
   }
   c.globalAlpha=1
-  drawTiles(map)
+  drawTiles(map,x,w)
   c.drawImage(tiles,x,y,w,h,0,0,w,h)
 }
 

@@ -8,7 +8,11 @@ import (
 
 func (s *run) collect(item string) {
 	s.Bag[item]++
-	s.Loot = appendUnique(s.Loot, item)
+	// 图鉴记录拿过的种类，背包按最近一次拾取的顺序排列。
+	if previous := slices.Index(s.Loot, item); previous >= 0 {
+		s.Loot = slices.Delete(s.Loot, previous, previous+1)
+	}
+	s.Loot = append(s.Loot, item)
 	if item == "heart" {
 		for _, p := range s.Players {
 			p.Max += 22
@@ -18,6 +22,45 @@ func (s *run) collect(item string) {
 		}
 	}
 	relic := catalog.Relics[item]
+	switch item {
+	case "leech":
+		relic.Description = fmt.Sprintf("伤害的 %d%% 转为生命", 2*s.Bag[item])
+		if s.leechLimited() {
+			relic.Description += "，每击最多按基础威力的 1.5 倍计算"
+		}
+	case "frost":
+		relic.Description = fmt.Sprintf("弹道或双刃使潮兽减速 %d 秒，守卫免疫", s.Bag[item])
+	case "ember":
+		relic.Description = fmt.Sprintf("弹道或双刃点燃敌人，每秒造成 %d 点伤害", 12*s.Bag[item])
+	case "storm":
+		interval := 4
+		if s.Bag["battery"] > 0 {
+			interval = 2
+		}
+		relic.Description = fmt.Sprintf("弹道或双刃每命中 %d 次，电击附近其他敌人，基础伤害 %d", interval, 36*s.Bag[item])
+	case "harpoon":
+		relic.Description = fmt.Sprintf("弹道或双刃每命中 7 次，射出穿透长矛，基础伤害 %d", 53*s.Bag[item])
+	case "hammer":
+		if s.Bag[item] > 1 {
+			relic.Description = fmt.Sprintf("命中后生命低于 %d%% 时直接击破", min(25, 10*s.Bag[item]))
+		}
+	case "glass":
+		if s.Bag[item] == catalog.RewardCaps[item] {
+			relic.Description = "暴击率达到 100%"
+		}
+	case "pearl":
+		if amount := s.pearlCharge(); amount == 60 {
+			relic.Description = "每 8 秒补足 60 点护盾"
+		} else {
+			relic.Description = fmt.Sprintf("每 8 秒补充 %d 点护盾，上限 60", amount)
+		}
+		if s.Bag["plate"] > 0 {
+			relic.Description += "（含铁壁）"
+		}
+	}
+	if limit := s.relicLimit(item); limit > 0 && s.Bag[item] > limit {
+		relic.Description = "已达上限，效果不再叠加"
+	}
 	color := catalog.Gems[relic.Grade]
 	s.notify("获得「"+relic.Name+"」 · "+relic.Description, color, 243)
 	for _, p := range s.living() {
@@ -31,10 +74,28 @@ func (s *run) collect(item string) {
 		s.notify("组合「"+pair[0]+"」 · "+pair[3], "#ffd273", 310)
 	}
 }
+
+func (s *run) relicLimit(item string) int {
+	if item == "pearl" && s.Bag["plate"] > 0 {
+		return 2
+	}
+	return catalog.RewardCaps[item]
+}
+
+// 只筛选新抽取的奖励。商店、隐秘邮袋和已经展示的选项保留原物品。
+func (s *run) reward(floor int, avoid ...string) string {
+	for item := range catalog.RewardCaps {
+		if s.Bag[item] >= s.relicLimit(item) {
+			avoid = append(avoid, item)
+		}
+	}
+	return s.RNG.prize(floor, avoid)
+}
+
 func (s *run) offer(id, floor, rolls int) {
-	items := []string{s.RNG.prize(floor, nil)}
+	items := []string{s.reward(floor)}
 	for range 2 {
-		items = append(items, s.RNG.prize(0, items))
+		items = append(items, s.reward(0, items...))
 	}
 	s.Offer = &offer{Player: id, Floor: floor, Rolls: rolls, Items: items, TTL: 900}
 }
@@ -45,14 +106,25 @@ func (s *run) choose(pressed int) {
 		return
 	}
 	count := len(o.Items)
-	if pressed&left != 0 {
-		o.Cursor = (o.Cursor + count - 1) % count
-	}
-	if pressed&right != 0 {
-		o.Cursor = (o.Cursor + 1) % count
+	// 只响应看见选项后发出的指令。开箱前后的跑跳和射击可能在选项出现后才送达。
+	if position := (pressed & cursorMask) / cursorUnit; position != 0 && position <= count {
+		o.Cursor = position - 1
 	}
 	if pressed&reroll != 0 && o.Rolls > 0 {
 		s.offer(o.Player, o.Floor, o.Rolls-1)
+		return
+	}
+	if pressed&refine != 0 {
+		price := 630 + 66*(s.Depth-6)
+		if s.Mode != "endless" || s.Depth < 6 || s.RefinedDepth == s.Depth || o.Floor != 1 || o.Rolls != 0 || s.Gold < price {
+			return
+		}
+		s.Gold -= price
+		s.RefinedDepth = s.Depth
+		s.offer(o.Player, 2, 0)
+		if len(s.Players) > 1 {
+			s.hint(fmt.Sprintf("%dP 精选重抽 · 全队花费 %d 贝币", o.Player+1, price))
+		}
 		return
 	}
 	index := -1
@@ -63,7 +135,7 @@ func (s *run) choose(pressed int) {
 		index = 1
 	case pressed&three != 0:
 		index = 2
-	case pressed&(use|fire|jump) != 0 || o.TTL <= 0:
+	case pressed&confirm != 0 || o.TTL <= 0:
 		index = o.Cursor
 	}
 	if index < 0 || index >= count {
@@ -100,12 +172,11 @@ func (s *run) clearBoss(e *enemy, p *player) {
 	s.notify(catalog.Regions[e.Kind].Boss+" 已击败 · "+message, "#86ffdf", 350)
 	for _, q := range s.Players {
 		if q.HP == 0 {
-			q.HP = math.Ceil(q.Max / 2)
-			q.Inv = 120
+			s.revive(q, math.Ceil(q.Max/2), 120)
 		}
 		s.restore(q, q.Max*.25, true)
 	}
-	s.collect(s.RNG.prize(2, nil))
+	s.collect(s.reward(2))
 	if s.Mode == "endless" && s.stage.Region == 8 {
 		pool := slices.DeleteFunc(slices.Clone(catalog.TideKeys), func(k string) bool { return k == s.Tide })
 		var items []string
@@ -137,16 +208,17 @@ func (s *run) reap() {
 	s.Foes = slices.DeleteFunc(s.Foes, func(e *enemy) bool { return e.HP <= 0 })
 	b := s.Bag
 	for _, e := range dead {
+		// 没人命中的引信鱼自爆只计入全队。击破连锁仍由离它最近的队员施放。
+		personal := e.Credit >= 0
 		p := s.player(e.Credit)
 		if p == nil {
-			for _, q := range s.Players {
-				if q.living() {
-					p = q
-					break
-				}
-			}
-			if p == nil {
+			allies := s.living()
+			if len(allies) == 0 {
 				continue
+			}
+			p = allies[0]
+			if !personal {
+				p = closest(e.point, allies)
 			}
 		}
 		color := "#ff9f7b"
@@ -155,8 +227,13 @@ func (s *run) reap() {
 		}
 		s.effect("blast", e.point, color, "", e.Size*1.65, 0)
 		s.Kills++
-		p.Kills++
-		if k := s.stage.Contract; k == 0 || k == 2 && p.Floor < 0 || k == 5 && e.Elite != 0 {
+		if personal {
+			p.Kills++
+			if s.stage.Contract == 2 && p.Floor < 0 {
+				s.Quest++
+			}
+		}
+		if k := s.stage.Contract; k == 0 || k == 5 && e.Elite != 0 {
 			s.Quest++
 		}
 		if e.Elite != 0 {
@@ -209,7 +286,7 @@ func (s *run) reap() {
 		if s.RNG.roll() < .16 || e.Elite != 0 || e.Boss {
 			s.Drops = append(s.Drops, pickup{point: point{e.X + 11, e.Y - 7}, ID: s.nextID(), Type: "hp", Value: hp})
 		}
-		if b["soda"] > 0 {
+		if personal && b["soda"] > 0 {
 			s.restore(p, float64(b["soda"]), false)
 		}
 		if b["fuse"] > 0 {
@@ -249,7 +326,8 @@ func (s *run) reap() {
 	}
 }
 
-func (s *run) pickups() {
+func (s *run) pickups(departing bool) {
+	const reach = 19.0
 	allies := s.living()
 	if len(allies) == 0 {
 		return
@@ -260,11 +338,11 @@ func (s *run) pickups() {
 		a.Age++
 		p := closest(a.point, allies)
 		d := a.distance(p.point)
-		if a.Age > 9 && (d < float64(108+80*b["magnet"]) || a.Age > 190 || s.Phase == "clear") {
-			a.X += (p.X - a.X) * .19
-			a.Y += (p.Y - a.Y) * .19
-		}
-		if d >= 19 {
+		if !departing && d >= reach {
+			if a.Age > 9 && (d < float64(108+80*b["magnet"]) || a.Age > 190 || s.Phase == "clear") {
+				a.X += (p.X - a.X) * .19
+				a.Y += (p.Y - a.Y) * .19
+			}
 			continue
 		}
 		if a.Type == "gold" {
@@ -274,6 +352,19 @@ func (s *run) pickups() {
 				p.Skill = max(0, p.Skill-12)
 			}
 		} else {
+			// 最近的人用不上生命球时，才让给同样伸手可及的伤员。
+			canShield := s.Tide == "vial" && p.Shield < 80 || b["compass"] > 0 && p.Shield < 60
+			if d < reach && p.HP == p.Max && !canShield {
+				best := reach
+				for _, q := range allies {
+					if q.HP == q.Max {
+						continue
+					}
+					if gap := a.distance(q.point); gap < best {
+						best, p = gap, q
+					}
+				}
+			}
 			s.restore(p, float64(a.Value), true)
 			if b["compass"] > 0 {
 				p.shield(float64(5*b["compass"]), 60)
@@ -287,6 +378,6 @@ func (s *run) pickups() {
 		s.Charge = 1
 		s.Gold += s.cost(30)
 		s.notify(fmt.Sprintf("委托完成 · %s · 获得 %d 枚贝币", c.Name, s.cost(30)), "#99ffeb", 247)
-		s.collect(s.RNG.prize(1, nil))
+		s.collect(s.reward(1))
 	}
 }

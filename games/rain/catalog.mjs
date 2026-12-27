@@ -3,7 +3,7 @@ import { writeFile } from 'node:fs/promises'
 import {
   heroes as couriers, sidearms, difficulties, regions, weather, contracts, dispatches,
 } from './shared/catalog.ts'
-import { relics, combos, tides, pools, gems } from './shared/relics.ts'
+import { relics, combos, tides, pools, rewardCaps, gems } from './shared/relics.ts'
 import { expressRoutes, sounds, wiring, siteNames } from './shared/world.ts'
 import { mail } from './shared/mail.ts'
 import { signatures } from './shared/foes.ts'
@@ -19,6 +19,6 @@ const rain = {
     [id, { name, description, grade }])),
   replies: mail.map(m => m.replies.map(([, item, text]) => ({ item, text }))),
   tideKeys: Object.keys(tides),
-  weather, dispatches, combos, tides, pools, gems, expressRoutes, sounds, wiring, siteNames, signatures,
+  weather, dispatches, combos, tides, pools, rewardCaps, gems, expressRoutes, sounds, wiring, siteNames, signatures,
 }
 await writeFile(new URL('./server/catalog.json', import.meta.url), JSON.stringify(rain, null, 2) + '\n')

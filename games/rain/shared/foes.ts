@@ -282,6 +282,10 @@ export function advanceFoes(s: Run) {
     if (e.slow) e.slow--
     if (e.burn && --e.burn%30===0) {
       const damage = 6*(s.bag.ember ?? 1)
+      // 普通命中会更新击败归属，持续伤害仍记给实际点燃或延长效果的队员。
+      const owner = s.players.find(p=>p.id===(e.burnBy??e.credit))
+      if (owner) owner.damage += Math.min(damage,e.hp)
+      if (!e.burn) delete e.burnBy
       e.hp -= damage
       impact(s,e,damage,false,'#ff9669')
       if (e.hp<=0) continue

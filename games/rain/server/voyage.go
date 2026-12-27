@@ -1,6 +1,7 @@
 package rain
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -33,6 +34,7 @@ func newRun(config voyage, seats []seat) *run {
 func (s *run) enter() {
 	m := s.stage
 	s.Time, s.Quest, s.Progress, s.Charge, s.Trial = 0, 0, 0, 0, 0
+	s.PausedTrial = 0
 	s.Solved, s.VaultSeen, s.Relay, s.ReadNote = false, false, false, false
 	s.Express, s.Offer = nil, nil
 	s.Lights = 0
@@ -63,7 +65,7 @@ func (s *run) enter() {
 	}
 	if s.Rule != 0 && s.T == 0 {
 		d := catalog.Dispatches[s.Rule]
-		s.notify("今日特派 · "+d[0]+"　"+d[1], "#81ffe3", 445)
+		s.notify("特派 · "+d[0]+"　"+d[1], "#81ffe3", 445)
 	}
 	if s.Tide != "" {
 		t := catalog.Tides[s.Tide]
@@ -112,6 +114,8 @@ func (s *run) siteCost(o site) int {
 }
 
 func (s *run) sail(detour int, black bool) {
+	// 先按当前站位收完飞向队员的战后掉落，再切换地图。
+	s.pickups(true)
 	if detour == 0 && s.Mode == "story" && s.Depth == 5 {
 		s.Phase = "won"
 		return
@@ -135,6 +139,11 @@ func (s *run) beginFight(o site) {
 	s.Phase = "boss"
 	s.Express = nil
 	s.Foes, s.Bullets, s.Dangers = []*enemy{}, []*bullet{}, []*danger{}
+	// 敲钟会清场。战后可在原处接着挑战，已经结算的精英不再生成。
+	if s.Trial > 0 {
+		s.PausedTrial = s.Trial
+		s.Found = slices.DeleteFunc(s.Found, func(i int) bool { return m.Sites[i].Kind == "trial" })
+	}
 	s.Trial = 0
 	for i, p := range s.Players {
 		p.point = point{o.X - 103 + float64(i*26), o.Y}
@@ -146,6 +155,10 @@ func (s *run) beginFight(o site) {
 	if m.Partner >= 0 {
 		ally := s.spawn(m.Partner, o.X-191, o.Y-138, true, false)
 		ally.CD = 160
+		// 从第二场双守卫战起，副守卫抢先蓄力，仍保留完整的招式预警。
+		if s.Depth >= 15 {
+			ally.CD = 48
+		}
 		for _, e := range []*enemy{boss, ally} {
 			e.Max = math.Ceil(e.Max * .68)
 			e.HP = e.Max
@@ -156,10 +169,27 @@ func (s *run) beginFight(o site) {
 	}
 }
 
+// 队友确实能开启下一项选择或推进航程时，才按超时规则确认离线信使的选择。
+func (s *run) resolveOffer() bool {
+	if s.Offer == nil {
+		return true
+	}
+	if s.player(s.Offer.Player).Online {
+		return false
+	}
+	s.Offer.TTL = 0
+	s.choose(0)
+	return true
+}
+
 func (s *run) interact(p *player, index int) {
 	m := s.stage
 	o := m.Sites[index]
 	value := o.Value
+	if limit := s.relicLimit(o.Item); o.Kind == "shop" && limit > 0 && s.Bag[o.Item] >= limit {
+		s.hint(catalog.Relics[o.Item].Name + "已达上限")
+		return
+	}
 	price := s.siteCost(o)
 	if s.Gold < price {
 		s.notify(fmt.Sprintf("还差 %d 枚贝币", price-s.Gold), "#ffab8b", 185)
@@ -200,12 +230,14 @@ func (s *run) interact(p *player, index int) {
 		}
 		s.Charts++
 		s.Secrets++
-		s.collect(s.RNG.prize(2, nil))
+		s.collect(s.reward(2))
 		texts := []string{"第一张星图 · 海底还有一条邮路。", "第二张星图 · 把航线画在海底回信上。", "三张星图已集齐 · 带上海底回信，去找灯塔。", "灯阵复明 · 收到了灯塔的谢礼"}
 		s.notify(texts[min(3, s.Charts-1)], "#93ffe2", 475)
 		return
 	case "sail":
-		s.sail(0, true)
+		if s.resolveOffer() {
+			s.sail(0, true)
+		}
 		return
 	case "station":
 		s.beginJob(index)
@@ -213,14 +245,16 @@ func (s *run) interact(p *player, index int) {
 	case "gate":
 		switch {
 		case s.Phase == "clear":
-			s.sail(0, false)
+			if s.resolveOffer() {
+				s.sail(0, false)
+			}
 		case s.Phase != "roam":
 			return
 		case s.Station.Active >= 0:
 			s.hint("先完成邮站任务")
 		case s.Station.Lit < s.stationGoal():
 			s.hint(fmt.Sprintf("还需点亮 %d 座邮站", s.stationGoal()-s.Station.Lit))
-		default:
+		case s.resolveOffer():
 			s.beginFight(o)
 		}
 		return
@@ -243,7 +277,7 @@ func (s *run) interact(p *player, index int) {
 			s.hint("出发地的谱子藏着暗门的旋律。")
 		} else if s.Phase != "clear" {
 			s.hint("门在共鸣。先击败守卫。")
-		} else {
+		} else if s.resolveOffer() {
 			s.sail(m.Hidden, false)
 		}
 		return
@@ -273,7 +307,11 @@ func (s *run) interact(p *player, index int) {
 		return
 	case "lens":
 		if value == 0 {
+			s.ReadNote = true
 			s.notify("海面是一面镜子。把「"+melody(m.Puzzle[:3], "、")+"」的顺序倒过来。", "#baffed", 550)
+			return
+		}
+		if s.Solved {
 			return
 		}
 		s.Lens[value-1] = (s.Lens[value-1] + 1) % 3
@@ -295,23 +333,28 @@ func (s *run) interact(p *player, index int) {
 		s.collect("letter")
 		s.notify(catalog.Regions[m.Region].Log, "#b0ffff", 580)
 	case "diary":
-		if s.Offer != nil {
-			s.hint("等待同伴选好回信或遗物")
+		if !s.resolveOffer() {
 			return
 		}
 		s.Diary = appendUnique(s.Diary, m.Region)
 		replies := catalog.Replies[m.Region]
 		s.Offer = &offer{Player: p.ID, Letter: new(m.Region), Items: []string{replies[0].Item, replies[1].Item}, TTL: 1800}
 	case "well":
+		if !slices.ContainsFunc(s.Players, func(q *player) bool {
+			return q.HP > 0 && (q.HP < q.Max || s.Tide == "vial" && q.Shield < 80)
+		}) {
+			s.hint("暂时无需恢复，泉水留着稍后用")
+			return
+		}
 		for _, ally := range s.Players {
 			s.restore(ally, ally.Max*.45, true)
 		}
 	case "trial":
-		s.Trial = 2
-		for range 2 {
+		s.Trial = cmp.Or(s.PausedTrial, 2)
+		s.PausedTrial = 0
+		for range s.Trial {
 			s.spawnNear(p, true)
 		}
-		s.hint("黑潮挑战 · 击败两名精英")
 	case "cache":
 		s.Secrets++
 		s.collect(o.Item)
@@ -323,10 +366,9 @@ func (s *run) interact(p *player, index int) {
 			return
 		}
 		p.HP -= math.Floor(p.Max * .25)
-		s.collect(s.RNG.prize(1, nil))
+		s.collect(s.reward(1))
 	case "chest":
-		if s.Offer != nil {
-			s.hint("等待同伴选好回信或遗物")
+		if !s.resolveOffer() {
 			return
 		}
 		floor := max(0, value-1)

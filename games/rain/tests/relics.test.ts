@@ -8,6 +8,22 @@ import { B } from '../shared/state.ts'
 
 const config={mode:'story' as const,difficulty:1,seed:'银鱼'}
 
+test('护盾挡下的伤害与破盾后实际扣除的生命分开显示',()=>{
+  const s=newRun(config,[{id:0,name:'澈',hero:0}])
+  const p=s.players[0]
+  p.shield=43
+  p.inv=0
+  hurt(s,p,22)
+  assert.equal(p.hp,p.max)
+  assert.equal(p.shield,21)
+  assert.equal(s.fx.at(-1)?.label,'盾−22')
+  p.inv=0
+  hurt(s,p,22)
+  assert.equal(p.hp,p.max-1)
+  assert.equal(p.shield,0)
+  assert.equal(s.fx.at(-1)?.label,'破盾 −1')
+})
+
 test('冲刺不会扣除原有的大额护盾，碎光仅在破盾的那次攻击触发',()=>{
   const s=newRun(config,[{id:0,name:'锚七',hero:1}])
   const p=s.players[0]

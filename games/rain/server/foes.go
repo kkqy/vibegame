@@ -244,6 +244,17 @@ func (s *run) advanceFoes() {
 			e.Burn--
 			if e.Burn%30 == 0 {
 				damage := float64(6 * max(1, s.Bag["ember"]))
+				// 普通命中会更新击败归属，持续伤害仍记给实际点燃或延长效果的队员。
+				owner := e.Credit
+				if e.BurnBy != nil {
+					owner = *e.BurnBy
+				}
+				if p := s.player(owner); p != nil {
+					p.Damage += min(damage, e.HP)
+				}
+				if e.Burn == 0 {
+					e.BurnBy = nil
+				}
 				e.HP -= damage
 				s.impact(e, damage, false, "#ff9669")
 				if e.HP <= 0 {

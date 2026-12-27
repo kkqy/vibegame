@@ -41,6 +41,7 @@ var catalog struct {
 	Combos                             [][4]string
 	Tides                              map[string][2]string
 	Pools                              [][]string
+	RewardCaps                         map[string]int
 	ExpressRoutes                      []struct {
 		Title   string
 		Seconds int
@@ -72,6 +73,13 @@ const (
 	reroll
 	cancel
 	ping
+	refine
+	cursorUnit
+	_
+	confirm
+	rescueOnly
+	inputMask  = 1<<iota - 1
+	cursorMask = cursorUnit * 3 // 第 17、18 位合起来表示光标位置。0 不动，1～3 对应各张卡。
 )
 
 type point struct {
@@ -154,6 +162,7 @@ type enemy struct {
 	Move   int     `json:"move"`
 	Slow   int     `json:"slow"`
 	Burn   int     `json:"burn"`
+	BurnBy *int    `json:"burnBy,omitzero"`
 	Stun   int     `json:"stun"`
 	Hit    int     `json:"hit"`
 	Credit int     `json:"credit"`
@@ -310,6 +319,11 @@ type run struct {
 	Loot      []string       `json:"loot"`
 	Station   station        `json:"station"`
 	Stats     stats          `json:"stats"`
+
+	// 同一段的主航线和隐藏海域共用一次精选。
+	RefinedDepth int `json:"refinedDepth,omitzero"`
+	// 敲钟时剩下的黑潮精英数量。
+	PausedTrial int `json:"pausedTrial,omitzero"`
 }
 
 func (s *run) nextID() int     { n := s.UID; s.UID++; return n }

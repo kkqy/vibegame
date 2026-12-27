@@ -50,7 +50,7 @@ func (s *run) beginJob(index int) {
 				}
 			}
 		}
-		s.notify("收集三枚邮戳 · 看看上方的平台", "#ffda8a", 210)
+		s.notify("收集三枚邮戳 · 先落在中层，再往上跳", "#ffda8a", 210)
 	}
 }
 
@@ -76,7 +76,7 @@ func (s *run) advanceJobs(allies []*player) {
 					s.Found = append(s.Found, route.Site)
 					s.Stats.Races |= 1 << kind
 					s.Express = nil
-					s.collect(s.RNG.prize(2, nil))
+					s.collect(s.reward(2))
 					s.notify("萤火专递 · "+catalog.ExpressRoutes[kind].Title+"送达", "#ffdd8d", 245)
 				}
 				break
@@ -147,7 +147,7 @@ func (s *run) advanceJobs(allies []*player) {
 	s.Gold += s.cost(18)
 	text := "邮站点亮 · 再接通一座邮站"
 	if w.Lit == 3 {
-		s.collect(s.RNG.prize(2, nil))
+		s.collect(s.reward(2))
 		text = "全线点亮 · 额外获得史诗以上遗物"
 	} else if w.Lit >= s.stationGoal() {
 		text = "邮路接通 · 可以去敲响渡口大钟了"

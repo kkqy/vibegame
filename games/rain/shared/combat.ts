@@ -1,5 +1,6 @@
 import { landing, abyss } from './motion.ts'
 import { difficulties, heroes } from './catalog.ts'
+import { leechLimited } from './relics.ts'
 import { roll, type Point } from './world.ts'
 import { dangerLevel, distance, effect, living, notice, shield, type Bullet, type Danger, type Enemy, type Player, type Run } from './state.ts'
 
@@ -16,15 +17,39 @@ export function enemyDamage(s: Run) {
   return (1 + 0.24 * dangerLevel(s)) * difficulties[s.difficulty].power * (s.rule===1?1.5:1) * (s.stage.weather === 7 ? 1.28 : 1)
 }
 
+function downMessage(p:Player) {
+  return (p.id+1)+'P '+p.name+' 倒下了 · 靠近并按住交互施救'
+}
+
+export function pingMessage(p:Player,title:string) {
+  return (p.id+1)+'P '+p.name+' · '+title
+}
+
+export function clearRescueNotices(s:Run,p:Player) {
+  const down=downMessage(p),call=pingMessage(p,'请求救援')
+  s.notices=s.notices.filter(n=>n.text!==down && n.text!==call)
+}
+
+export function revive(s:Run,p:Player,hp:number,inv:number) {
+  p.hp=hp
+  p.inv=inv
+  p.revive=0
+  // 倒地期间缓冲不会倒计时，站起来后不再执行倒下前预按的跳跃。
+  p.jumpBuffer=0
+  clearRescueNotices(s,p)
+}
+
 export function hurt(s: Run, p: Player, amount: number) {
   if (p.inv > 0 || !living(p)) return
   const damage = Math.max(1, Math.round(amount * enemyDamage(s) * 0.72 ** (s.bag.anchor ?? 0) - 2 * (s.bag.plate ?? 0)))
-  p.hp = Math.max(0, p.hp - Math.max(0, damage - p.shield))
-  const shatter=p.shield>0 && damage>=p.shield && s.bag.lens && s.bag.stone
-  p.shield = Math.max(0, p.shield - damage)
+  const blocked=Math.min(damage,p.shield)
+  const before=Math.ceil(p.hp)
+  p.hp=Math.max(0,p.hp-(damage-blocked))
+  p.shield-=blocked
   p.inv = 41 + 21 * (s.bag.watch ?? 0)
-  effect(s, 'down', p, '#ff696e', '−' + damage)
-  if (shatter) burst(s,p,p,116,62,'#8deafd',68)
+  if(blocked===damage) effect(s,'down',p,'#8deafd','盾−'+damage)
+  else effect(s,'down',p,'#ff696e',(blocked?'破盾 ':'')+'−'+(before-Math.ceil(p.hp)))
+  if (blocked && !p.shield && s.bag.lens && s.bag.stone) burst(s,p,p,116,62,'#8deafd',68)
   if (s.bag.flare) {
     for(let i=0;i<6;i++) bullet(s,p.id,p,i*Math.PI/3,270,16*s.bag.flare,'orb','#ff925c',75,0,4,.09)
   }
@@ -41,7 +66,7 @@ export function hurt(s: Run, p: Player, amount: number) {
     } else p.y=s.stage.ground[p.floor].y
     p.dead++
     p.revive = 0
-    notice(s, p.name + ' 倒下了 · 靠近并按住交互施救', '#ff9d98')
+    notice(s, downMessage(p), '#ff9d98')
   }
 }
 
@@ -72,6 +97,16 @@ export function impact(s:Run,e:Enemy,amount:number,crit=false,color='#ffffff') {
     x:e.x,y:e.y-e.size,dx:0,dy:0,label:String(amount),ttl:42})
 }
 
+// 点燃和毒雨共用持续伤害。刷新时保留下一跳的时间和已有的更长效果。
+function ignite(e: Enemy, owner: number, delay: number, count: number) {
+  const next = e.burn ? (e.burn - 1) % 30 + 1 : delay
+  const duration = next + 30 * (count - 1)
+  if (duration > e.burn) {
+    e.burn = duration
+    e.burnBy = owner
+  }
+}
+
 export function hit(s: Run, p: Player, e: Enemy, base: number, proc = false) {
   if (e.hp <= 0) return
   const b = s.bag
@@ -97,16 +132,20 @@ export function hit(s: Run, p: Player, e: Enemy, base: number, proc = false) {
   if (s.rule===1) power*=1.5
   if (s.rule===4 && (e.boss || e.elite)) power*=1.35
   const damage = Math.round(base * power)
-  p.damage += Math.min(damage, e.hp)
+  const before = e.hp
   e.hp -= damage
   e.credit = p.id
   e.hit = 5
   if (b.hammer && e.hp / e.max < Math.min(0.25, b.hammer * 0.1)) e.hp = 0
-  if (b.leech) restore(s, p, damage * 0.02 * b.leech, false)
+  p.damage += before - Math.max(0, e.hp)
+  if (b.leech) {
+    const drain = leechLimited(s) ? Math.min(damage, base * 1.5) : damage
+    restore(s, p, drain * 0.02 * b.leech, false)
+  }
   impact(s,e,damage,crit)
   if (!proc) return
   if (b.frost) e.slow = 60 * b.frost
-  if (b.ember) e.burn = 145
+  if (b.ember) ignite(e, p.id, 25, 5)
   p.hits++
   if (b.harpoon && p.hits%7===0) {
     const at={x:p.x,y:p.y-12}
@@ -187,13 +226,13 @@ export function advanceBullets(s: Run) {
     for (const e of s.foes) {
       if (e.hp <= 0 || a.hits.includes(e.id)) continue
       if (Math.hypot(a.x - e.x, a.y - e.y + e.size * 0.6) > a.size + e.size) continue
+      if (a.style === 'toxin') ignite(e, p.id, 30, 9)
       hit(s, p, e, a.damage, a.style!=='spear')
       if (a.style==='hook' && !e.boss && !e.elite && e.size<15) {
         e.x+=(p.x-e.x)*.56
-        e.stun=33
+        e.stun=Math.max(e.stun,33)
         effect(s,'line',p,'#87ffed','',e.x,e.y)
       }
-      if (a.style === 'toxin') e.burn = 270
       if (a.style === 'bomb') burst(s, p, a, 49, a.damage * 0.53, '#ffb760')
       if (a.pierce-- === 0) {
         a.ttl = 0

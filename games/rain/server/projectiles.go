@@ -70,14 +70,14 @@ func (s *run) advanceBullets() {
 			if math.Hypot(a.X-e.X, a.Y-e.Y+e.Size*.6) > a.Size+e.Size {
 				continue
 			}
+			if a.Style == "toxin" {
+				e.ignite(p.ID, 30, 9)
+			}
 			s.hit(p, e, a.Damage, a.Style != "spear")
 			if a.Style == "hook" && !e.Boss && e.Elite == 0 && e.Size < 15 {
 				e.X += (p.X - e.X) * .56
-				e.Stun = 33
+				e.Stun = max(e.Stun, 33)
 				s.effect("line", p.point, "#87ffed", "", e.X, e.Y)
-			}
-			if a.Style == "toxin" {
-				e.Burn = 270
 			}
 			if a.Style == "bomb" {
 				s.burst(p, a.point, 49, a.Damage*.53, "#ffb760", 0)

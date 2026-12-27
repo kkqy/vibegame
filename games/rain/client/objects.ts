@@ -1,7 +1,7 @@
 import { regions } from '../shared/catalog.ts'
 import { gems, relics, type Relic } from '../shared/relics.ts'
 import { sounds, trackHeight, type Site } from '../shared/world.ts'
-import type { Run } from '../shared/state.ts'
+import { living, near, type Run } from '../shared/state.ts'
 import { signalKeeper } from '../shared/stations.ts'
 import { cream, glint, glow, gold, ink, label, line, mint, oval, rect, red, ring, sprite, type Pen } from './pixel.ts'
 
@@ -121,6 +121,9 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
   const wave=Math.sin(t*.061+o.x)
   const hover=Math.round(wave*2)
   const color=used?'#657981':mint
+  // 靠近后改看交互提示，设施名让出头顶的队伍编号。大钟的字牌比其他设施高一截。
+  const showName=!s.players.some(p=>living(p) && (near(p,o,34,29) ||
+    o.kind==='gate' && Math.abs(p.x-o.x)<64 && Math.abs(p.y-o.y+40)<16))
   c.save()
   c.translate(o.x,o.y)
   rect(c,'#0c162565',-14,-2,28,3)
@@ -147,7 +150,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
           const a=t*.042+i*2.4
           glint(c,lit,17*Math.cos(a),-20+Math.sin(a*1.25)*16,1)
         }
-        label(c,'萤火专递',0,-53+hover,'#fff49f')
+        if(showName) label(c,'萤火专递',0,-53+hover,'#fff49f')
       }
       break
     }
@@ -190,7 +193,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
       if(!used) {
         relicIcon(c,o.item!,0,-19+hover)
         glow(c,0,-19,13,gold,.38)
-        label(c,'商店',0,-45,cream)
+        if(showName) label(c,'商店',0,-45,cream)
       }
       break
     case 'spring':
@@ -241,7 +244,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
         line(c,color,u-2*o.value,-22,u+o.value,-19,2)
         line(c,color,u+o.value,-19,u-2*o.value,-16,2)
       }
-      label(c,'空中邮路',0,-57+hover,color)
+      if(showName) label(c,'空中邮路',0,-57+hover,color)
       break
     }
     case 'sail': {
@@ -259,7 +262,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
         if (i>5 && i<17) rect(c,silk,2+i,-39+v,1,Math.min(4,6-Math.abs(i-11)))
       }
       glint(c,cream,0,-50,3)
-      label(c,'黑帆 · '+regions[o.value].name,4,-65+hover,silk)
+      if(showName) label(c,'黑帆 · '+regions[o.value].name,4,-65+hover,silk)
       break
     }
     case 'station': {
@@ -297,7 +300,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
       oval(c,ink,0,-38,5)
       oval(c,lamp,0,-38,3)
       glint(c,cream,-1,-39)
-      if (!active) label(c,used?'已接通':'邮站',0,-51+hover,lamp)
+      if (!active && showName) label(c,used?'已接通':'邮站',0,-51+hover,lamp)
       break
     }
     case 'gate':case 'bell': {
@@ -329,7 +332,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
       rect(c,light,-1,-11,3,3)
       if (lit) ring(c,mint,0,-20,13+wave*2)
       c.scale(1/scale,1/scale)
-      label(c,end?(s.phase==='clear'?(s.depth===5 && s.mode==='story'?'投递':'启程 · '+regions[o.value].name):s.phase==='boss'?'':'渡口大钟'):sounds[o.value],0,-42*scale+hover,light)
+      if(showName) label(c,end?(s.phase==='clear'?(s.depth===5 && s.mode==='story'?'投递':'启程 · '+regions[o.value].name):s.phase==='boss'?'':'渡口大钟'):sounds[o.value],0,-42*scale+hover,light)
       break
     }
     case 'diary': {
@@ -343,7 +346,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
       for(const d of [-1,1]) line(c,'#af7748',d*10,y,0,y+7)
       rect(c,red,5,y,4,4)
       glint(c,gold,-4,y-8,3)
-      label(c,'来信',0,y-17,gold)
+      if(showName) label(c,'来信',0,y-17,gold)
       break
     }
     case 'note':case 'lens': {
@@ -357,7 +360,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
         rect(c,'#935746',-5,-23,9)
         rect(c,'#935746',-5,-21,6)
         rect(c,'#935746',-5,-19,4)
-        if(!used) label(c,o.kind==='note'?'谱':'?',0,-36+hover,gold)
+        if(!used && showName) label(c,o.kind==='note'?'谱':'?',0,-36+hover,gold)
       }
       break
     }
@@ -374,7 +377,7 @@ export function siteArt(c:Pen,s:Run,o:Site,t:number,used:boolean) {
         glow(c,0,-r-8,37,light,.54)
         glint(c,cream,0,-r-8+hover,5)
       }
-      if (o.kind!=='secret'||active) label(c,({relay:'引路灯',shrine:'祭坛',trial:'挑战',altar:'回信匣',secret:'暗潮之门'})[o.kind],0,-r*2-21,light)
+      if (showName && (active || (o.kind!=='secret' && o.kind!=='trial'))) label(c,({relay:'引路灯',shrine:'祭坛',trial:'挑战',altar:'回信匣',secret:'暗潮之门'})[o.kind],0,-r*2-21,light)
       break
     }
     case 'cache':
