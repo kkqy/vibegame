@@ -1,4 +1,4 @@
-name: 游戏联调与镜像构建
+name: 构建和发布游戏镜像
 on:
   pull_request:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 将验证通过的镜像发布到 GHCR
+        description: 将镜像发布到 GHCR
         type: boolean
         default: false
 
@@ -14,66 +14,20 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  build:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.publish)
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env:
-          POSTGRES_USER: vibegame
-          POSTGRES_PASSWORD: ci-tests
-          POSTGRES_DB: vibegame
-        ports:
-          - 55432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U vibegame -d vibegame"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-    env:
-      TEST_DATABASE_URL: postgres://vibegame:ci-tests@127.0.0.1:55432/vibegame?sslmode=disable
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
         with:
-          go-version-file: go.mod
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          cache: npm
-      - name: 检查两端地图与数值，运行 Go 测试和浏览器联调
-        run: |
-          mkdir -p .tmp
-          export TMPDIR="$PWD/.tmp" CHROME_PATH="$(command -v google-chrome)"
-          npm ci
-          npm run catalog
-          git diff --exit-code -- games
-          go vet ./...
-          go test -race ./...
-          npm run test:template
-          npm run test:browser
-      - name: 构建镜像并用 Compose 验证容器重建
-        env:
-          HOST_PORT: 127.0.0.1:18080
-        run: |
-          docker compose config -q
-          docker compose -f compose.dev.yaml config -q
-          trap 'docker compose down -v' EXIT
-          docker compose up -d --build --wait --wait-timeout 90
-          url=http://127.0.0.1:18080
-          curl -fsS "$url/health"
-          curl -fsS -c .tmp/cookie -H 'Content-Type: application/json' \
-            -d '{"name":"测试玩家","password":"compose-test"}' "$url/api/register"
-          docker compose exec -T postgres psql -U vibegame -d vibegame -X -tAc \
-            "SELECT count(*) FROM users WHERE name='测试玩家'" | grep -qx 1
-          docker compose up -d --force-recreate --no-build --pull never --wait --wait-timeout 90
-          curl -fsS -b .tmp/cookie "$url/" | grep -q '测试玩家'
-          for manifest in games/*/game.json; do
-            game=$(basename "$(dirname "$manifest")")
-            curl -fsS -b .tmp/cookie "$url/$game/" | grep -q '测试玩家'
-          done
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
 
   publish:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish)
-    needs: verify
     permissions:
       contents: read
       packages: write

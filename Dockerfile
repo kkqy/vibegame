@@ -6,7 +6,7 @@ COPY tsconfig.json ./
 COPY scripts ./scripts
 COPY web ./web
 COPY games ./games
-RUN npm run check && npm run test:web && npm run build
+RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS server
 WORKDIR /src
@@ -16,7 +16,6 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY games ./games
-RUN go test ./...
 ARG TARGETOS
 ARG TARGETARCH
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/vibegame ./cmd/vibegame

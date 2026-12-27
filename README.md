@@ -25,7 +25,7 @@ docker compose logs -f vibegame
 docker compose down
 ```
 
-更新代码后再次执行 `docker compose up -d --build --wait` 即可。构建阶段完成前端打包、类型检查和规则测试。运行镜像只需 Go 可执行文件及网页资源。
+更新代码后再次执行 `docker compose up -d --build --wait` 即可。构建时会打包网页资源并编译 Go 服务。
 
 ## 选择游戏
 
@@ -89,7 +89,7 @@ docker compose up -d --build --wait
 
 反向代理需把站点根路径和各子路径转到同一服务，保留原始 `Host`，为 `/ws/` 转发 WebSocket 升级请求。浏览器语音需要 HTTPS 或本机地址，并需要允许使用麦克风。[健康检查](http://localhost:8080/health) 返回 `{"ok":true}`。
 
-[镜像工作流](.github/workflows/image.yml) 在推送到 `master` 或 `main` 后自动验证代码和 Compose 部署。验证通过后，工作流会将 Linux AMD64 和 ARM64 镜像发布到 GHCR，标签为 `sha-<提交短哈希>`。默认分支还会更新 `latest`。拉取请求只运行验证。手动运行工作流时，勾选 `publish` 即可在验证通过后发布。
+推送到 `main` 或 `master` 后，[镜像工作流](.github/workflows/image.yml) 会自动构建 Linux AMD64 和 ARM64 镜像并发布到 GHCR。每次发布都会生成 `sha-<提交短哈希>` 标签，从默认分支发布时还会更新 `latest`。拉取请求只构建镜像。手动运行时，只有勾选 `publish` 才会发布。
 
 已有可拉取的镜像时，在 `.env` 中填写 `IMAGE=ghcr.io/kkqy/vibegame:latest` 或自己的镜像地址，再执行 `docker compose up -d --no-build --pull always --wait`。
 
