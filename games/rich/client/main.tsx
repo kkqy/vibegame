@@ -13,7 +13,7 @@ import {
   type Game,
   type Action,
 } from '../shared/game.ts'
-import { maps, type Settings } from '../shared/world.ts'
+import { boardVersion, maps, type Settings } from '../shared/world.ts'
 import { recordMedals } from './album.ts'
 import { playback, type Playback } from './timing.ts'
 import { sound, soundtrack, volume, prefs } from './audio.ts'
@@ -52,7 +52,11 @@ function resumeTurn(g: Game) {
 function App() {
   const [view, go] = useState<View>('home')
   const [popup, show] = useState<Popup>('')
-  const [saved, save] = useState<Game | null>(() => readSave<Game>('solo'))
+  const [saved, save] = useState<Game | null>(() => {
+    // 旧岛的地号和新路网不对应。星章在独立槽位，仍按岛屿编号保留。
+    const game = readSave<Game>('solo')
+    return game?.boardVersion === boardVersion ? game : null
+  })
   const [newMedals, setNewMedals] = useState<number[]>([])
   const resume = saved?.phase === 'over' ? null : saved
   const [fast, setFast] = useState(localStorage.getItem(saveKey('graphics')) === 'fast')

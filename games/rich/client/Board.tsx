@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { boards, maps, type Point } from '../shared/world.ts'
-import { directions, type Game } from '../shared/game.ts'
+import { boards, colors, maps, type Point } from '../shared/world.ts'
+import { cost, directions, priceText, rent, rentRow, type Game } from '../shared/game.ts'
 import { routeLimit } from './itinerary.ts'
 import { elapsedAt, playback } from './timing.ts'
 import { rendererFor } from './renderer.ts'
@@ -11,7 +11,7 @@ import { island } from './islands.ts'
 import { traffic } from './traffic.ts'
 import { illumination, pointer, currency, jetpack, impact, guide, wormhole } from './effects.ts'
 import { building as residence } from './buildings.ts'
-import { cells, paint, routeColors, side } from './road.ts'
+import { columns, iconSlot, roadAtlas, routeColors } from './road.ts'
 import { sound } from './audio.ts'
 import { cardProps } from './tools.ts'
 
@@ -40,12 +40,17 @@ function scene(
     tiles = boards[id]
   const s = studio(fast)
   const night = id === 5 || id === 7
+  const bounds = tiles.reduce(
+    (v, t) => [Math.max(v[0], Math.abs(t.x)), Math.max(v[1], Math.abs(t.z))],
+    [0, 0],
+  )
+  const extent = Math.ceil(Math.hypot(...bounds) + 3)
   const sun = new T.DirectionalLight(night ? '#ffd3fa' : '#fff3df', night ? 1.75 : 2.38)
-  sun.position.set(-6, 11, 5)
+  sun.position.set(-12, 22, 10)
   sun.castShadow = true
   const shadowSize = fast ? 1024 : 2048
   sun.shadow.mapSize.set(shadowSize, shadowSize)
-  Object.assign(sun.shadow.camera, { top: 10, bottom: -10, left: -11, right: 11, near: 0.1, far: 32 })
+  Object.assign(sun.shadow.camera, { top: extent, bottom: -extent, left: -extent, right: extent, near: 0.1, far: 54 })
   sun.shadow.normalBias = 0.023
   sun.shadow.bias = -0.00029
   const rim = new T.DirectionalLight('#b6edff', 0.72)
@@ -70,14 +75,16 @@ function scene(
     landmark,
   )
   const floor = new T.Mesh(
-    new T.PlaneGeometry(94, 94),
+    // 长屏全景缩到最远后，转过对角线也要覆盖上下两端。
+    new T.PlaneGeometry(160, 160),
     new T.ShaderMaterial({
       uniforms: {
         time: { value: 0 },
         tint: { value: new T.Color(maps[id].sea) },
         night: { value: night ? 1 : 0 },
         desert: { value: id === 4 ? 1 : 0 },
-        oasisCenter: { value: new T.Vector2(2.66, 0.01) },
+        oasisCenter: { value: new T.Vector2(14.84 - bounds[0], bounds[1] - 8) },
+        coast: { value: Math.max(...bounds) },
       },
       vertexShader: `
       varying vec2 v;
@@ -89,6 +96,7 @@ function scene(
       uniform float time;
       uniform float night;
       uniform float desert;
+      uniform float coast;
       uniform vec2 oasisCenter;
       void main(){
         vec2 p=v;
@@ -97,7 +105,7 @@ function scene(
         float foam=smoothstep(2.3,2.99,a);
         float b=sin(10.*p.y+sin(p.x*4.+time)+time)*sin(3.6*p.x+cos(p.y)*2.);
         float sun=smoothstep(.94,1.,b)*smoothstep(.0,.95,sin(p.y*1.8+time));
-        float shore=1.-smoothstep(4.2,8.4,u+sin(p.y)*.2+a*.082);
+        float shore=1.-smoothstep(coast,coast+4.5,u+sin(p.y)*.2+a*.082);
         float ripple=sin(5.*u+a*.74-time*1.8);
         vec3 rgb=tint*(.66+a*.048+shore*.48)+vec3(.052,.162,.112)*shore*(1.-night*.62);
         rgb+=vec3(.62,.93,1.)*(foam*.17+sun*.74+smoothstep(.7,1.,ripple)*.067*shore)*(1.-night*.89);
@@ -108,7 +116,7 @@ function scene(
           float slope=sin(ridge)-.29*sin(ridge*2.+.46);
           vec3 dune=tint*(.98+.12*slope+.026*drift);
           dune+=vec3(.021,.058,.068)*smoothstep(.71,1.17,slope);
-          float oasis=1.-smoothstep(2.54,2.98,length(v-oasisCenter)+.074*a);
+          float oasis=1.-smoothstep(3.38,3.78,length(v-oasisCenter)+.074*a);
           rgb=mix(dune,vec3(.019,.706,.829)*(.84+a*.072+sun*.41),oasis);
         }
         gl_FragColor=vec4(rgb,1.);
@@ -120,37 +128,33 @@ function scene(
   floor.rotation.x = -Math.PI / 2
   floor.position.y = -0.6
   world.add(floor)
-  // 圆形站牌嵌在连续的路面上，路口留出空隙，归属色只落在对应的站牌上。
-  const tileGeo = new T.CylinderGeometry(0.441, 0.461, 0.203, 36)
+  // 站牌之间露出一段道路，便于追踪支路和阅读路面的方向箭头。
+  const tileGeo = new T.CylinderGeometry(0.405, 0.425, 0.17, 32)
   const Paint = fast ? T.MeshLambertMaterial : T.MeshStandardMaterial
   const road = new T.InstancedMesh(tileGeo, new Paint({ color: night ? '#aca6da' : '#e6c792' }), tiles.length)
   road.castShadow = road.receiveShadow = true
-  const sheet = document.createElement('canvas')
-  sheet.width = sheet.height = cells * side
-  const pen = sheet.getContext('2d')!
-  const texture = new T.CanvasTexture(sheet)
+  const texture = new T.CanvasTexture(roadAtlas())
   texture.colorSpace = T.SRGBColorSpace
-  texture.userData.width = cells * 0.872
+  texture.userData.width = columns * 0.8
   texture.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy())
-  const disc = new T.RingGeometry(0, 0.436, 36)
+  const disc = new T.CircleGeometry(0.4, 32)
   disc.rotateX(-Math.PI / 2)
-  const atlasMat = new Paint({ map: texture, emissiveMap: texture, emissive: '#54545a', transparent: true })
+  const atlasMat = new T.MeshBasicMaterial({ map: texture, transparent: true })
   const properties: (T.Mesh | null)[] = [],
+    links: (T.Mesh | null)[] = [],
     traps: (T.Mesh | null)[] = []
   const houses: Record<string, T.Mesh> = {}
   const marks: Record<string, T.Mesh> = {}
-  const faces = tiles.map(({ x, z }, i) => {
-    road.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 0.009, z))
-    const face = disc.clone()
-    const uv = face.getAttribute('uv')
-    for (let j = 0; j < uv.count; j++)
-      uv.setXY(j, ((i % cells) + uv.getX(j)) / cells, 1 - (Math.floor(i / cells) + 1 - uv.getY(j)) / cells)
-    return face.translate(x, 0.113, z)
+  const faces = tiles.map(({ x, z, plot }, i) => {
+    road.setMatrixAt(i, new T.Matrix4().makeTranslation(x, plot ? 0.018 : 0.025, z))
+    return disc.clone().translate(x, 0.113, z)
   })
   const signs = new T.Mesh(mergeGeometries(faces), atlasMat)
-  signs.receiveShadow = true
+  const source = disc.getAttribute('uv')
+  const uv = signs.geometry.getAttribute('uv') as T.BufferAttribute
+  uv.setUsage(T.DynamicDrawUsage)
   disc.dispose()
-  // 先绘制淡出的房屋，再画站牌，避免多层半透明屋檐叠在数字上。软件渲染按加入顺序绘制。
+  // 先画淡出的房屋，再画路面图标。软件渲染按加入顺序绘制。
   const neighborhood = new T.Group()
   landmark.renderOrder = -2
   signs.renderOrder = -1
@@ -188,15 +192,15 @@ function scene(
   )
   marker.rotation.x = -Math.PI / 2
   world.add(marker)
-  // 指向道路或房子时，成对勾出门牌和它所连接的地块。
+  // 圆环指向脚下这一格，方框标出一起收租的房屋。
   const border = new T.RingGeometry(0.616, 0.716, 4, 1, Math.PI / 4)
   border.rotateX(-Math.PI / 2)
   const glow = new T.MeshBasicMaterial({ color: '#ffd522', transparent: true, depthWrite: false })
-  const parcel = new T.Mesh(border, glow)
+  const parcels = Array.from({ length: Math.max(...tiles.map((t) => t.row.length)) }, () => new T.Mesh(border, glow))
   const entrance = new T.Mesh(new T.RingGeometry(0.423, 0.493, 36), glow)
   entrance.rotation.x = -Math.PI / 2
   let hover = -1
-  world.add(parcel, entrance)
+  world.add(...parcels, entrance)
   const effects = new T.InstancedMesh(new T.OctahedronGeometry(0.058), new T.MeshBasicMaterial(), 72)
   world.add(effects)
   const burst = new T.InstancedMesh(
@@ -256,14 +260,21 @@ function scene(
     plotFocus = false,
     toolShot = false
   let location = -1
+  function frameHomes(g: Game, index: number) {
+    const here = tiles[index]
+    framePoints = [here, here.plot!]
+    // 也拍到本次买入能连起来的两侧，保留前两个点作为镜头对准的门口。
+    for (const i of rentRow(g, index, location >= 0 ? me : g.turn)) {
+      if (i !== index) framePoints.push(tiles[i], tiles[i].plot!)
+    }
+    plotFocus = true
+    toolShot = false
+    turnToFocus()
+  }
   function highlight(g: Game) {
     for (const group of lights) group.visible = false
     if (location >= 0) {
-      const tile = tiles[location]
-      framePoints = [tile, tile.plot!]
-      plotFocus = true
-      toolShot = false
-      turnToFocus()
+      frameHomes(g, location)
       return
     }
     const pos = g.players[g.turn].pos
@@ -280,10 +291,7 @@ function scene(
       here.plot &&
       (g.phase === 'land' || (g.phase === 'next' && ['buy', 'home'].includes(g.events[0].kind)))
     ) {
-      framePoints = [here, here.plot]
-      plotFocus = true
-      toolShot = false
-      turnToFocus()
+      frameHomes(g, pos)
     }
     if (g.phase !== 'fork') return
     plotFocus = toolShot = false
@@ -304,7 +312,8 @@ function scene(
       const pin = forkPins[index]
       pin.userData.entry = path[0]
       pin.userData.tile = stop
-      pin.position.set(tiles[stop].x, 0.789, tiles[stop].z)
+      // 路标的尖端对着格子上沿，露出下面的图案。
+      pin.position.set(tiles[stop].x, 1.17, tiles[stop].z)
     }
     turnToFocus()
   }
@@ -333,8 +342,13 @@ function scene(
   ) {
     needsDraw = true
     follow = track
+    if (!last) blend = Number(follow)
     route.set(marked, routeLimit(g, marked, me))
-    if (location !== spot || (spot < 0 && g.seq !== last?.seq)) {
+    // 定位期间只在这一排有房产易主时重新取景，其他玩家行动不打断查看。
+    const reframe = spot < 0
+      ? g.seq !== last?.seq
+      : tiles[spot].row.some((i) => g.lots[i].owner !== last?.lots[i].owner)
+    if (location !== spot || reframe) {
       routeScale = 1
       location = spot
       highlight(g)
@@ -373,20 +387,18 @@ function scene(
     choose = frameArea
     talking = speaker
     game = g
-    fork = forkArea()
+    area = decisionArea()
     if (follow) fitFollow()
     let dirty = !last
-    const changed =
-      !last || g.lots.some((l, i) => l.owner !== last!.lots[i].owner || l.level !== last!.lots[i].level)
     tiles.forEach((tile, i) => {
       const l = g.lots[i],
         trap = g.traps[i]
-      if (changed) paint(pen, g, i, me, orientation)
       if (!last || l.owner !== last.lots[i].owner || l.level !== last.lots[i].level) {
         dirty = true
         if (properties[i]) neighborhood.remove(properties[i]!)
         properties[i] = null
         if (tile.plot) {
+          orientation = NaN
           if (last && l.level > last.lots[i].level) building = i
           const style = (i + tile.zone) % 4
           const key = style + '-' + l.level + '-' + l.owner
@@ -401,6 +413,34 @@ function scene(
           m.renderOrder = -2
           properties[i] = m
           neighborhood.add(m)
+        }
+      }
+      // 同主相邻两栋在路面上扣一条镶金的房主色带，卖掉中间一栋时两端同时断开。
+      const next = tile.next[0]
+      if (tile.plot && tile.row.includes(next)) {
+        const owner = l.owner === g.lots[next].owner ? l.owner : -1
+        if (links[i] && links[i]!.userData.owner !== owner) {
+          neighborhood.remove(links[i]!)
+          links[i] = null
+        }
+        if (owner >= 0 && !links[i]) {
+          const key = 'row' + owner
+          if (!marks[key]) {
+            s.box('#ffcf2c', 0, 0.094, 0, 0.532, 0.032, 0.712)
+            s.box(colors[owner], 0, 0.103, 0, 0.534, 0.018, 0.502)
+            s.box('#ffe55c', 0, 0.13, 0, 0.131, 0.035, 0.131, 0, Math.PI / 4)
+            s.box('#ffce39', 0, 0.061, -0.5, 1, 0.064, 0.18)
+            s.box(colors[owner], 0, 0.096, -0.5, 1, 0.018, 0.105)
+            marks[key] = s.mesh()
+          }
+          const link = marks[key].clone()
+          const end = tiles[next]
+          link.position.set((tile.x + end.x) / 2, 0, (tile.z + end.z) / 2)
+          link.rotation.y = Math.atan2(tile.x - tile.plot.x, tile.z - tile.plot.z)
+          link.userData.owner = owner
+          link.userData.fixed = cpu
+          neighborhood.add(link)
+          links[i] = link
         }
       }
       if (trap !== last?.traps[i]) {
@@ -429,7 +469,6 @@ function scene(
         }
       }
     })
-    if (dirty) texture.needsUpdate = true
     if (dirty || g.phase === 'move' || last?.phase === 'move') renderer.shadowMap.needsUpdate = true
     last = g
   }
@@ -440,19 +479,19 @@ function scene(
     angle = orbit,
     diagonal = 0,
     yaw = 0,
-    orientation = (Math.round(angle / (Math.PI / 2)) * Math.PI) / 2
+    orientation = NaN
   function turnToFocus() {
     if (lights[0].visible) {
-      // 相邻格在角色正后方时，字母会盖住头顶箭头。让两个出口在画面上分开。
+      // 相邻格与角色正好前后排成一线时，字母会挡脸或盖住头顶箭头。
       yaw = 0
       const heading = orbit + (follow && host.clientWidth < host.clientHeight ? followTurn : 0)
       const here = framePoints[0]
-      const behind = forkPins.some(({ position: p }) => {
+      const aligned = forkPins.some(({ position: p }) => {
         const dx = p.x - here.x,
           dz = p.z - here.z
-        return Math.hypot(dx, dz) === 1 && dx * Math.sin(heading) + dz * Math.cos(heading) < -0.8
+        return Math.hypot(dx, dz) === 1 && Math.abs(dx * Math.sin(heading) + dz * Math.cos(heading)) > 0.8
       })
-      if (behind) {
+      if (aligned) {
         const [a, b] = forkPins.map((pin) => tiles[pin.userData.entry])
         const diff = Math.atan2(a.z - b.z, b.x - a.x) - heading
         const turn = Math.atan2(Math.sin(2 * diff), Math.cos(2 * diff)) / 2
@@ -465,10 +504,12 @@ function scene(
     const [p, home] = framePoints
     const front = Math.atan2(p.x - home.x, p.z - home.z)
     const axis = orbit - front
-    if (location >= 0) {
-      // 从较近的一侧转向正门，让入口、橱窗和旗帜都能看清。
+    if (location >= 0 || framePoints.length > 2) {
+      // 两栋并排看正门。竖屏长街沿对角线展开，避免前面的酒店遮住后排。
       const side = Math.atan2(Math.sin(axis), Math.cos(axis))
-      yaw = (side < 0 ? -0.883 : 0.883) - side
+      const longStreet = framePoints.length > 4 && host.clientWidth < host.clientHeight
+      const view = framePoints.length === 2 ? 0.883 : longStreet ? 0.765 : 0.42
+      yaw = (side < 0 ? -view : view) - side
       return
     }
     const small = Math.atan2(Math.sin(2 * axis), Math.cos(2 * axis)) * 0.5
@@ -488,11 +529,24 @@ function scene(
     safeW = 0,
     safeH = 0
   const focus = new T.Vector3()
+  const lead = new T.Vector2()
+  // 从当前格看到前方四步，遇到路口就停。靠近海岸时稍向岛内取景。
+  const streets = tiles.map((here) => {
+    let end = here
+    for (let i = 0; i < 4 && end.next.length === 1; i++) end = tiles[end.next[0]]
+    return new T.Vector2(
+      (end.x - here.x) * 0.52 - here.x / bounds[0],
+      (end.z - here.z) * 0.52 - (here.z / bounds[1]) * 1.32,
+    )
+  })
+  let firstFrame = true
   // 选项内容会换行，横屏下不能只按固定比例给底栏留位置。
-  function forkArea() {
-    if (!choose || game.phase !== 'fork') return
+  function decisionArea() {
+    if (!choose) return
     const root = host.parentElement!
-    const panel = root.querySelector<HTMLElement>('.forkChoice')
+    const panel = root.querySelector<HTMLElement>(
+      game.phase === 'fork' ? '.forkChoice' : '.purchase, .practiceCard, .locateBar',
+    )
     if (!panel) return
     const tools = root.querySelector<HTMLElement>('.gameTop')!
     const comm = root.querySelector<HTMLElement>('.comm')
@@ -506,7 +560,7 @@ function scene(
       height: panel.offsetTop - top - 12,
     }
   }
-  let fork: ReturnType<typeof forkArea>
+  let area: ReturnType<typeof decisionArea>
   let followTop = 0,
     minFollowUnit = 0
   function fitFollow() {
@@ -518,37 +572,50 @@ function scene(
     // 给跳起的头顶箭头留 1.75 格，脚下的光环留 0.75 格。
     minFollowUnit = 2.5 / (bottom - followTop)
   }
-  const bounds = tiles.reduce(
-    (v, t) => [Math.max(v[0], Math.abs(t.x)), Math.max(v[1], Math.abs(t.z))],
-    [0, 0],
-  )
   const travel = traffic(s, id, world, center, bounds[0], bounds[1])
   function faceBoard() {
     // 竖屏跟随时沿对角线看棋盘，前两格不会排在角色和箭头正后方。
     // 经过路口保留跟随方向，房产和用卡特写仍从正门一侧看。
     diagonal = w < h ? blend * (plotFocus || toolShot ? 1 - routeZoom : 1) : 0
     angle = orbit + yaw * routeZoom + followTurn * diagonal
-    const step = diagonal > 0.5 ? Math.PI / 4 : Math.PI / 2
-    const turn = Math.round(angle / step) * step
-    if (orientation !== turn) {
-      orientation = turn
-      tiles.forEach((_, i) => paint(pen, game, i, me, orientation))
-      texture.needsUpdate = true
+  }
+  // 图标始终面向玩家。只有旋转镜头或房屋改变时需要更新贴图坐标。
+  function faceIcons() {
+    if (orientation !== angle) {
+      orientation = angle
+      const si = Math.sin(angle), co = Math.cos(angle)
+      for (let i = 0; i < tiles.length; i++) {
+        const lot = game.lots[i]
+        const slot = iconSlot(tiles[i].kind, lot.owner, lot.level)
+        const x = (slot % columns) + 0.5, y = Math.floor(slot / columns) + 0.5
+        for (let j = 0; j < source.count; j++) {
+          const u = source.getX(j) - 0.5, v = source.getY(j) - 0.5
+          uv.setXY(i * source.count + j, (x + u * co + v * si) / columns, 1 - (y + u * si - v * co) / columns)
+        }
+      }
+      uv.needsUpdate = true
     }
   }
   function frame(distance = 0) {
+    const fork = game.phase === 'fork' && area
     const factor = blend / (1 + distance * 0.18)
-    tilt = T.MathUtils.lerp(w < h ? 1.042 : 0.926, w < h ? 0.955 : 0.654, factor)
+    tilt = T.MathUtils.lerp(w < h ? 1.12 : 1.038, w < h ? 1.03 : 0.932, factor)
     let unit = T.MathUtils.lerp(whole, close, factor) / zoom
     let fx = focus.x * blend + panX,
       fz = focus.z * blend + panZ
     let screenX = centerX,
       screenY = centerY
-    if (blend && zoom > 1) {
-      // 按静止时的近景计算构图，避免每跳一步就上下晃动。
+    if (blend) {
+      // 镜头围绕棋子转动。横屏给前路留位置，竖屏让人物和路牌在对角线上错开。
       const nearest = Math.max(close / zoom, minFollowUnit)
       unit = Math.max(unit, nearest)
-      screenY += blend * Math.max(0, followTop + 1.75 / nearest - centerY)
+      const along = (lead.x * Math.cos(angle) - lead.y * Math.sin(angle)) / nearest
+      const depth = ((lead.x * Math.sin(angle) + lead.y * Math.cos(angle)) * Math.sin(tilt)) / nearest
+      const roomX = Math.max(0, Math.min(0.29 * safeW, safeW / 2 - 0.92 / nearest))
+      const maxUp = Math.min(safeH * 0.24, centerY - followTop - 1.75 / nearest)
+      const maxDown = Math.min(safeH * 0.24, safeH / 2 - 0.8 / nearest)
+      screenX -= factor * T.MathUtils.clamp(along, -roomX, roomX)
+      screenY -= factor * T.MathUtils.clamp(depth * (w < h ? 1 : 1.75), -maxDown, maxUp)
     }
     if (routeZoom) {
       // 选择路线和买房时，棋子、候选路线和门口都要留在安全区内。
@@ -579,7 +646,7 @@ function scene(
           const y = (p.x * si + p.z * co) * pitch
           minX = Math.min(minX, x - 0.49)
           maxX = Math.max(maxX, x + 0.49)
-          minY = Math.min(minY, y - 0.67)
+          minY = Math.min(minY, y - 0.91)
           maxY = Math.max(maxY, y + 0.25)
         }
         // 初始看全路。放大时允许中段移出画面，两个路标和角色始终留在操作区。
@@ -591,14 +658,29 @@ function scene(
         cz = T.MathUtils.clamp(cz, (maxY - halfH) / pitch, (minY + halfH) / pitch)
         screenX = T.MathUtils.lerp(screenX, fork.x, routeZoom)
         screenY = T.MathUtils.lerp(screenY, fork.y, routeZoom)
-      } else size /= routeScale
+      } else {
+        if (plotFocus && framePoints.length > 2) {
+          // 买入说明可能换行，按实际空余高度放下整排房屋和脚下的格子。
+          if (area) {
+            size = Math.max(size, (right - left + 1.45) / area.width, ((near - far) * 0.78 + 1.92) / area.height)
+          }
+          screenX = T.MathUtils.lerp(screenX, area?.x ?? centerX, routeZoom)
+          screenY = T.MathUtils.lerp(screenY, area?.y ?? centerY, routeZoom)
+        }
+        size /= routeScale
+      }
       unit = T.MathUtils.lerp(unit, size, routeZoom)
       fx = T.MathUtils.lerp(fx, cx * co + cz * si, routeZoom)
       fz = T.MathUtils.lerp(fz, -cx * si + cz * co, routeZoom)
       tilt = T.MathUtils.lerp(tilt, location >= 0 ? 0.7 : plotFocus ? 0.871 : 0.912, routeZoom)
     }
-    if (game.phase === 'fork')
-      for (const sign of forkPins) sign.scale.setScalar(T.MathUtils.clamp(unit * 34, 0.787, 1))
+    if (game.phase === 'fork') {
+      // 一次走十多格时路标也要能点到。两条路快汇合时，给相邻字母留出间隔。
+      const gap = forkPins[0].position.distanceTo(forkPins[1].position)
+      const limit = fork ? Math.min(3.2, Math.max(unit * 24, gap * 0.92)) : 1
+      const size = T.MathUtils.clamp(unit * 34, 0.787, limit)
+      for (const sign of forkPins) sign.scale.setScalar(size)
+    }
     const x = screenX * unit
     const y = screenY * unit
     Object.assign(camera, { left: -x, right: w * unit - x, top: y, bottom: y - h * unit })
@@ -620,7 +702,7 @@ function scene(
       si = Math.abs(Math.sin(orbit))
     const spanX = 2 * (bounds[0] * co + bounds[1] * si) + (mobile ? 3.16 : 2.89)
     const spanY =
-      (2 * (bounds[1] * co + bounds[0] * si) + (mobile ? 2.67 : 1.38)) * Math.sin(mobile ? 1.042 : 0.926) +
+      (2 * (bounds[1] * co + bounds[0] * si) + (mobile ? 2.67 : 1.38)) * Math.sin(mobile ? 1.12 : 1.038) +
       (mobile ? 0.67 : 0.54)
     const target = host.querySelector('.safe')!.getBoundingClientRect()
     const rect = host.getBoundingClientRect()
@@ -628,10 +710,13 @@ function scene(
     centerY = target.top + target.height / 2 - rect.top
     safeW = target.width
     safeH = target.height
-    fork = forkArea()
+    area = decisionArea()
     if (follow) fitFollow()
     whole = Math.max(spanX / safeW, spanY / safeH)
-    close = Math.max((mobile ? 4.7 : 6.4) / target.width, 3.62 / target.height)
+    // 小屏缩短可见路段，让普通跟随视角下的图标也能辨认。
+    close = Math.max(1 / 132, Math.min(1 / 64, Math.max(
+      (mobile ? 5.35 : 9.25) / target.width, (mobile ? 3.4 : 5.1) / target.height,
+    )))
     faceBoard()
     frame()
     if (renderer.getPixelRatio() !== density(w, h)) renderer.setPixelRatio(density(w, h))
@@ -683,9 +768,25 @@ function scene(
     if (!prev) {
       if (e.pointerType === 'mouse') {
         const hit = pick(e)
-        hover = hit?.index ?? -1
+        const index = hit?.index ?? -1
+        if (hit && hover === index) return
+        hover = index
         canvas.style.cursor = hit ? 'pointer' : ''
-        canvas.title = hit ? tiles[hover].name : ''
+        const t = tiles[hover]
+        let title = t?.name ?? ''
+        if (t?.plot) {
+          const lot = game.lots[hover]
+          const count = rentRow(game, hover, me).length
+          if (lot.owner < 0) {
+            title += ' · 售价 ' + priceText(cost(game, hover, game.players[me]))
+            if (count > 1) title += ' · 买后 ' + count + ' 栋共收 ' + priceText(rent(game, hover, 1, me))
+          } else {
+            title += ' · ' + game.players[lot.owner].name
+            title += count > 1 ? ' · ' + count + ' 栋总租金 ' : ' · 租金 '
+            title += priceText(rent(game, hover))
+          }
+        }
+        canvas.title = title
       }
       return
     }
@@ -749,6 +850,7 @@ function scene(
   }
   canvas.addEventListener('pointerleave', () => {
     hover = -1
+    canvas.title = ''
   })
   function wheel(e: WheelEvent) {
     e.preventDefault()
@@ -775,13 +877,18 @@ function scene(
     const shopping = game.phase === 'land'
     const selected = location >= 0 ? location : shopping ? game.players[game.turn].pos : hover
     const targetTile = tiles[selected]
-    parcel.visible = !!targetTile?.plot
+    const row = targetTile?.plot ? rentRow(game, selected, shopping ? game.turn : me) : []
+    parcels.forEach((parcel, j) => {
+      parcel.visible = j < row.length
+      if (!parcel.visible) return
+      const plot = tiles[row[j]].plot!
+      parcel.position.set(plot.x, 0.074, plot.z)
+    })
     entrance.visible = !!targetTile
     if (targetTile) {
       glow.color.set(shopping || location >= 0 ? '#ffe419' : '#83fffa')
       glow.opacity = reduced ? 0.92 : 0.855 + 0.145 * Math.sin(t * 6.7)
       entrance.position.set(targetTile.x, 0.152, targetTile.z)
-      if (targetTile.plot) parcel.position.set(targetTile.plot.x, 0.074, targetTile.plot.z)
     }
     floor.material.uniforms.time.value = t * 0.54
     travel(reduced ? 2 : t)
@@ -823,7 +930,7 @@ function scene(
         (tracking && !reduced && toolShot && game.phase === 'roll' && game.used && elapsed < 712),
     )
     const framing = tracking || blend || closeUp || routeZoom
-    const startTracking = !blend
+    const startTracking = firstFrame || !blend
     if (framing) {
       routeZoom = reduced ? closeUp : T.MathUtils.damp(routeZoom, closeUp, toolShot ? 15 : 10, dt)
       if (Math.abs(routeZoom - closeUp) < 0.001) routeZoom = closeUp
@@ -939,7 +1046,7 @@ function scene(
         arrow.icon.position.set(x, y + 1.591 * scale + idle * 0.069, z)
         arrow.icon.material.map = arrow.textures[i]
         marker.position.set(x, 0.135, z)
-        marker.scale.setScalar(T.MathUtils.lerp(1, scale, diagonal))
+        marker.scale.setScalar(T.MathUtils.lerp(1, scale, plotFocus ? Math.max(diagonal, routeZoom) : diagonal))
         shade.visible = game.phase === 'move'
         shade.position.set(x, 0.129, z)
         shade.scale.setScalar(scale - y * 0.192)
@@ -948,6 +1055,10 @@ function scene(
     if (framing) {
       // 轮换玩家时拉远镜头，接近下一位玩家后再平滑推进。
       const target = team[game.turn].group.position
+      const here = game.phase === 'move' && hop > 0 ? game.path[hop - 1] : game.players[game.turn].pos
+      const next = streets[here]
+      if (startTracking || reduced) lead.copy(next)
+      else lead.lerp(next, 1 - Math.exp(-dt * 5 * clock.speed))
       if (startTracking || reduced || Math.hypot(target.x - focus.x, target.z - focus.z) < 0.002) focus.copy(target)
       else {
         const pace = game.phase === 'move' ? 10 * Math.max(1, zoom) : 6
@@ -955,6 +1066,7 @@ function scene(
       }
       frame(Math.hypot(target.x - focus.x, target.z - focus.z))
     }
+    firstFrame = false
     // 定位时以房子为中心消除遮挡，平时则跟随当前角色。
     const active = location >= 0 ? tiles[location].plot! : team[game.turn].group.position
     const sin = Math.sin(angle),
@@ -967,16 +1079,18 @@ function scene(
       const side = dx * cos - dz * sin
       return front > 0.3 && front < (height - y) / slope + width * 0.56 && Math.abs(side) < width
     }
-    landmark.material = blocks(center, center.height, center.width) ? faded : solid
+    // 灯塔等地标也会从邻街的站牌前扫过。和房屋一样，先绘制建筑再显示牌面。
+    const coversSign = tiles.some((t) => blocks(center, center.height, center.width, t, 0.113))
+    landmark.material = blocks(center, center.height, center.width) ? faded : coversSign ? behindSign : solid
     properties.forEach((house, i) => {
       if (!house) return
       const p = house.position
       const level = game.lots[i].level
       const height = roofHeights[level]
       const width = level < 2 ? 0.56 : 0.68
-      // 房子也可能遮住自家租金。特写时镜头已转向门口，保留正在查看的房子。
+      // 特写时镜头已转向门口，保留正在查看的房子。
       const inspecting = choose && plotFocus && framePoints[0] === tiles[i]
-      // 斜对着房屋时屋檐两角更宽，可能挡到旁边租金的第一位或最后一位。
+      // 斜对着房屋时屋檐两角更宽，可能挡到旁边的图标。
       const coversRoad = !inspecting && tiles.some((tile) => blocks(p, height, width + 0.13 * diagonal, tile, 0.113))
       house.material = blocks(p, height, width) ? faded : coversRoad ? behindSign : solid
     })
@@ -984,9 +1098,9 @@ function scene(
       for (let i = 0; i < 72; i++) {
         const u = (t * 0.17 + i * 0.543) % 1
         pt.position.set(
-          7.5 * Math.cos(i * 57) + 0.32 * Math.sin(t + i),
+          (bounds[0] + 2.5) * Math.cos(i * 57) + 0.32 * Math.sin(t + i),
           id === 1 || id === 2 ? 3 - 3 * u : -0.478 + u * 0.14,
-          5.9 * Math.sin(i * 5.37),
+          (bounds[1] + 2) * Math.sin(i * 5.37),
         )
         pt.scale.setScalar(Math.sin(u * Math.PI) * (0.7 + 0.23 * Math.sin(t * 2.6 + i)))
         pt.rotation.y = t + i
@@ -1001,6 +1115,7 @@ function scene(
       props.render(elapsed, angle, tilt, people[game.turn])
     }
     drawnHover = hover
+    faceIcons()
     // 软件渲染在镜头移动时先画缩略图，停下后再补一帧完整画面。
     needsDraw = renderer.render(world, camera) === true
   })
@@ -1073,11 +1188,12 @@ export default function Board({
     engine.current = board
     return () => board.dispose()
   }, [])
-  useEffect(
+  // 首次绘制前同步房屋和镜头，否则会先闪过一帧没有房屋的全景。
+  useLayoutEffect(
     () => engine.current?.update(game, speed, follow, speaker, frameArea, marked, spot),
     [game, speed, follow, speaker, frameArea, marked, spot],
   )
-  useEffect(() => engine.current?.reset(), [reset])
+  useLayoutEffect(() => engine.current?.reset(), [reset])
   return (
     <div className="board" ref={host} aria-label={maps[game.map].name + '，拖动旋转，双指或滚轮缩放'}>
       <div className="safe" />

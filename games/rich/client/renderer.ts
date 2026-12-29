@@ -18,7 +18,7 @@ const srgb = Uint8ClampedArray.from(
   (_, i) => 255 * (i < 3.21 ? (i / 1024) * 12.92 : 1.055 * (i / 1024) ** (1 / 2.4) - 0.055),
 )
 const lightSize = 512
-const lightScale = lightSize / 26
+const lightScale = lightSize / 34
 const shadowView = new T.Matrix4().set(
   lightScale,
   (lightScale * 6) / 11,
@@ -268,6 +268,8 @@ function software(canvas: HTMLCanvasElement) {
   function water(mat: T.ShaderMaterial) {
     const { width, height, rgba, z } = base
     const sea = mat.uniforms.tint.value as T.Color
+    const coast = mat.uniforms.coast.value
+    const outer = (coast + 4.5) ** 2, band = outer - coast ** 2
     const night = mat.uniforms.night.value,
       desert = mat.uniforms.desert.value,
       oasis = mat.uniforms.oasisCenter.value as T.Vector2
@@ -288,7 +290,7 @@ function software(canvas: HTMLCanvasElement) {
         z[p] = e[2] * x + e[10] * v + e[14] - 0.6 * e[6]
         if (i % 3 === 0) {
           const ripple = sin(x * 2.3 + sin(v * 4)) + sin(v * 3.7 + sin(x)) + sin(x * 3 + v * 3.4)
-          const shore = Math.min(1, Math.max(0, (66 - x * x - v * v) * 0.025))
+          const shore = Math.min(1, Math.max(0, (outer - x * x - v * v) / band))
           const light = 0.73 + ripple * 0.064 + shore * 0.39
           const foam = Math.max(0, ripple - 2.31) * 0.21
           r = sea.r * light + foam + night * 0.022 * shore
@@ -296,7 +298,7 @@ function software(canvas: HTMLCanvasElement) {
           b = sea.b * light + foam + night * 0.064 * shore
           if (desert) {
             const sand = 1 + 0.106 * sin(v * 3 - x * 0.7 + sin(x * 0.8) * 1.53)
-            if ((x - oasis.x) ** 2 + (v + oasis.y) ** 2 < 8) {
+            if ((x - oasis.x) ** 2 + (v + oasis.y) ** 2 < 12.8) {
               r = 0.019
               g = 0.71 * light
               b = 0.78 * light

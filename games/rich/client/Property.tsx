@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import * as T from 'three'
 import { LocateFixed } from 'lucide-react'
 import { boards, cards, colors, districts, maps } from '../shared/world.ts'
-import { bonus, cost, priceText, rent, resale, type Game } from '../shared/game.ts'
+import { baseRent, cost, priceText, rent, rentRow, resale, type Game } from '../shared/game.ts'
 import { pastLastRoll, propertyChange } from './forecast.ts'
 import { rendererFor } from './renderer.ts'
 import { studio } from './models.ts'
@@ -114,8 +114,14 @@ export function Property({
     t = boards[g.map][index]
   const l = preview ?? lot.level
   const owner = lot.owner < 0 ? seat : lot.owner
-  const bonusRate = bonus(g, index, seat)
   const sale = sell && lot.owner === seat ? propertyChange(g, index, seat, true) : null
+  const row = sale?.row ?? rentRow(g, index, seat)
+  const at = row.indexOf(index)
+  const afterSale = sale?.remaining.map((part) => {
+    const rest = row.indexOf(part.index) < at ? row.slice(0, at) : row.slice(at + 1)
+    const names = rest.map((i) => boards[g.map][i].name).join('、')
+    return names + (rest.length > 1 ? '共收 ' : '收 ') + priceText(part.rent)
+  }).join('，')
   return (
     <section className="property stack">
       <div className="houseTop">
@@ -150,8 +156,40 @@ export function Property({
           </strong>
         </div>
       </div>
+      {t.row.length > 1 && (
+        <div className="rentStreet">
+          <b>
+            {row.length > 1
+              ? (lot.level ? '' : '买后 ') + row.length + ' 栋连排 · 停任一格收 ' + priceText(rent(g, index, l || 1, seat))
+              : '同侧相邻的房屋归同一人就能连排'}
+          </b>
+          <div>
+            {t.row.map((i) => {
+              const linked = row.includes(i)
+              const { owner: landlord, level } = g.lots[i]
+              const status = landlord < 0 ? '待售' : landlord === owner ? '未连排' : landlord === seat ? '我的' : '他人'
+              return (
+                <span key={i} className={linked ? 'linked' : ''} aria-current={i === index}>
+                  <svg viewBox="0 0 24 20" aria-hidden="true">
+                    <path fill="#fffcdf" stroke="#70402a" d="M4 9v10h16V9l-8-6Z" />
+                    <path
+                      fill={linked ? colors[owner] : colors[landlord] ?? '#a9b9c7'}
+                      stroke="#70402a"
+                      strokeLinejoin="round"
+                      d="M1 10 12 1l11 9-2 2-9-7-9 7Z"
+                    />
+                    <path fill="#905431" d="M9 19v-6a3 3 0 0 1 6 0v6Z" />
+                  </svg>
+                  {boards[g.map][i].name}
+                  <strong>{linked ? priceText(baseRent(g.map, i, i === index ? l || 1 : level)) : status}</strong>
+                </span>
+              )
+            })}
+          </div>
+        </div>
+      )}
       <div className="row previewLine">
-        <b>各级租金{bonusRate > 0 && <small>（含街区加成 {bonusRate}%）</small>}</b>
+        <b>{row.length > 1 ? '各级整排租金' : '各级租金'}</b>
         {l !== lot.level ? (
           <button onClick={() => view(undefined)}>查看现状</button>
         ) : (
@@ -168,10 +206,7 @@ export function Property({
       {sale && canSell && (
         <p className="saleImpact">
           <b>售后现金 {priceText(sale.cash)} · 总资产 −{priceText(-sale.gain)}</b>
-          <span>六折卖出，不再收取本处 {priceText(rent(g, index))} 租金</span>
-          {sale.neighbors > 0 && (
-            <span>同街区另 {sale.neighbors} 处租金合计 −{priceText(-sale.extraRent)}</span>
-          )}
+          <span>六折卖出后，{afterSale || '不再收取本处 ' + priceText(rent(g, index)) + ' 租金'}</span>
         </p>
       )}
       {sale && !canSell && <p>{pastLastRoll(g, seat) ? '最后一回合已掷骰，不能再卖房。' : '轮到你时，掷骰前可以卖房。'}</p>}

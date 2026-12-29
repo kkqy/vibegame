@@ -1,4 +1,8 @@
 import { routes, trace } from './routes.ts'
+
+// 同样格数的地图也会重排地皮。改变格号或地块用途时一并更新。
+export const boardVersion = 1
+
 export const heroes = [
   { name: '飞飞', skill: '顺风飞行', desc: '经过起点多领 300 金币' },
   { name: '桃桃', skill: '甜心折扣', desc: '购买地皮省 10%' },
@@ -136,6 +140,7 @@ export type Tile = Point & {
   zone: number
   price: number
   plot?: Point
+  row: number[]
   next: number[]
   back: number[]
   exits: string[]
@@ -169,6 +174,7 @@ export const boards: Tile[][] = routes.map(({ start, path, blocks, streets }, m)
         },
     zone,
     lane,
+    row: [],
     next: [],
     back: [],
     exits: [],
@@ -214,6 +220,24 @@ export const boards: Tile[][] = routes.map(({ start, path, blocks, streets }, m)
     t.plot.z -= cz
     t.name = maps[m].streets[t.zone] + '路街湾巷桥道里苑坊港园滩坡亭台'[serial[t.zone]++]
     t.price = 400 + t.zone * 100 + ((m + i) % 3) * 100
+  }
+  // 从排头沿顺行出口找同街区、同侧的房屋。支路汇入主路时，地号不一定相邻。
+  for (const [i, t] of tiles.entries()) {
+    if (!t.plot) continue
+    const dx = t.plot.x - t.x,
+      dz = t.plot.z - t.z
+    const sameSide = (j: number) => {
+      const v = tiles[j]
+      return v.zone === t.zone && v.plot && v.plot.x - v.x === dx && v.plot.z - v.z === dz
+    }
+    if (t.back.some(sameSide)) continue
+    const row: number[] = []
+    let j: number | undefined = i
+    while (j !== undefined) {
+      row.push(j)
+      tiles[j].row = row
+      j = tiles[j].next.find(sameSide)
+    }
   }
   return tiles
 })

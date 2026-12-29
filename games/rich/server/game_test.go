@@ -9,8 +9,8 @@ import (
 
 func TestAllBoardsMatchLocalGame(t *testing.T) {
 	// 用浏览器单人版的固定随机序列回放，比较操作总数、冠军和最终资产。
-	expected := [][3]int{{716, 1, 13603}, {679, 1, 18542}, {688, 3, 14790}, {648, 2, 10793},
-		{684, 3, 33209}, {743, 1, 15788}, {684, 1, 21977}, {629, 2, 16244}}
+	expected := [][3]int{{709, 2, 11698}, {669, 2, 23626}, {701, 2, 11605}, {718, 0, 10576},
+		{707, 2, 19094}, {742, 0, 15409}, {653, 0, 26353}, {719, 1, 10122}}
 	for island, want := range expected {
 		n := uint32(54896 + island)
 		var seats []seat
@@ -81,13 +81,13 @@ func TestAutoFirstStepBlocked(t *testing.T) {
 func TestAutoShieldBlockedRent(t *testing.T) {
 	g := newGame(5, 40, []seat{{ID: 1}, {ID: 2}}, 2, func() float64 { return 0 })
 	p := g.current()
-	p.Pos, p.Hand = 5, []string{"magnet", "shield"}
-	g.Traps[6] = "stop"
-	g.Lots[6] = lot{Owner: 1, Level: 1}
+	p.Pos, p.Hand = 2, []string{"magnet", "shield"}
+	g.Traps[3] = "stop"
+	g.Lots[3] = lot{Owner: 1, Level: 1}
 	if a := g.auto(); a.Type != "card" || a.Index != 0 {
 		t.Fatalf("磁铁能收 450，低租金 429 时保持原顺序，得到 %+v", a)
 	}
-	g.Lots[6].Level = 4
+	g.Lots[3].Level = 4
 	if a := g.auto(); a.Type != "card" || a.Index != 1 {
 		t.Fatalf("被路障拦停且必付高租金时应先用盾，得到 %+v", a)
 	}
@@ -95,7 +95,7 @@ func TestAutoShieldBlockedRent(t *testing.T) {
 	if a := g.auto(); a.Type != "card" || a.Index != 0 {
 		t.Fatalf("已有护盾时不再加盾，得到 %+v", a)
 	}
-	p.Shields, p.Cash, g.Traps[6] = 0, 399, "mine"
+	p.Shields, p.Cash, g.Traps[3] = 0, 399, "mine"
 	if a := g.auto(); a.Type != "card" || a.Index != 0 {
 		t.Fatalf("现金不够付地雷时应先用磁铁，得到 %+v", a)
 	}
@@ -110,14 +110,14 @@ func TestAutoFinalDraw(t *testing.T) {
 		t.Fatalf("末轮应领岔路的 150 金币，得到 %+v", a)
 	}
 	// 角色和甜点岛各多抽一张。出牌前握四张牌，过起点后恰好满手，后面的幸运卡能折现。
-	p.Pos = 29
-	path := []int{0, 1, 2, 3}
+	p.Pos = g.board[0].Back[0]
+	path := []int{0, 1, 2, 3, 4, 5}
 	before := g.score(path, false)
 	p.Hand = append(p.Hand, "steer")
 	if g.score(path, false) <= before {
 		t.Fatal("过起点抽满手牌后，应计入幸运卡折现")
 	}
-	if !g.act(action{"card", 0, 4}) || !g.act(action{Type: "settle"}) || p.Cash != 100+g.lapReward()+200 {
+	if !g.act(action{"card", 0, 6}) || !g.act(action{Type: "settle"}) || p.Cash != 100+g.lapReward()+200 {
 		t.Fatalf("实际起点和折现收入不符，余额 %d", p.Cash)
 	}
 }
@@ -135,9 +135,9 @@ func TestAutoFinalProperty(t *testing.T) {
 	if a := g.auto(); a != (action{"card", 0, 4}) {
 		t.Fatalf("末轮加盖不增值，应改去前一格领宝藏，得到 %+v", a)
 	}
-	// 桃桃以九折买下 800 金币的珊瑚街，仍有 80 金币净收益。
-	g.Phase, p.Pos, g.Remaining = "fork", 26, 2
-	if g.score([]int{27, 28}, false) != 180 || g.auto().Index != 1 {
+	// 桃桃以九折买下 800 金币的珊瑚街区地皮，仍有 80 金币净收益。
+	g.Phase, p.Pos, g.Remaining = "fork", 56, 2
+	if g.score([]int{57, 58}, false) != 180 || g.auto().Index != 1 {
 		t.Fatal("末轮选路应计入买地折扣，但仍优先领取另一条路的宝藏")
 	}
 }
@@ -146,7 +146,7 @@ func TestAutoRollRisk(t *testing.T) {
 	seats := []seat{{ID: 1, Hero: 1}, {ID: 2}}
 	g := newGame(3, 12, seats, 0, func() float64 { return 0 })
 	p := g.current()
-	p.Pos, p.Hand, p.Cash = 29, []string{"back"}, 5000
+	p.Pos, p.Hand, p.Cash = g.board[0].Back[0], []string{"back"}, 5000
 	for _, i := range []int{1, 2, 4} {
 		g.Lots[i] = lot{Owner: 1, Level: 4}
 	}
@@ -173,11 +173,11 @@ func TestAutoRollRisk(t *testing.T) {
 }
 
 func TestAutoBackNearStart(t *testing.T) {
-	g := newGame(1, 12, []seat{{ID: 1}, {ID: 2}}, 0, nil)
+	g := newGame(3, 12, []seat{{ID: 1}, {ID: 2}}, 0, nil)
 	p := g.current()
 	p.Hand, p.Shields = []string{"back"}, 1
-	// 樱花小町的这格正反走都只有一个点数会付维修费，倒退六步也到不了起点。
-	p.Pos = 35
+	// 布丁巷正反走都只有一个点数会付维修费，倒退六步也到不了起点。
+	p.Pos = 56
 	if g.auto().Type != "roll" {
 		t.Fatal("支出相同时应保留回头箭，继续向前走")
 	}
@@ -187,7 +187,7 @@ func TestAutoBackNearStart(t *testing.T) {
 			t.Fatalf("从格 %d 倒退能在下一轮再次经过起点", pos)
 		}
 	}
-	g.Round, p.Pos = g.Limit, 35
+	g.Round, p.Pos = g.Limit, 56
 	if g.auto().Type != "card" {
 		t.Fatal("末轮无需为下一轮保留回头箭")
 	}
@@ -200,15 +200,15 @@ func TestAutoStop(t *testing.T) {
 	g.Lots[1] = lot{Owner: 1, Level: 3}
 	g.Lots[17] = g.Lots[1]
 	for _, i := range g.targets("stop") {
-		if i != 16 && i != 17 && i != 40 {
+		if i != 16 && i != 17 && i != 91 {
 			g.Traps[i] = "stop"
 		}
 	}
 	if a := g.auto(); a.Type != "roll" {
 		t.Fatalf("只剩对方房产、通往对方房产的传送门和维修站时应保留路障，得到 %+v", a)
 	}
-	delete(g.Traps, 37)
-	if a := g.auto(); a != (action{"card", 0, 37}) {
+	delete(g.Traps, 88)
+	if a := g.auto(); a != (action{"card", 0, 88}) {
 		t.Fatalf("代管应改在宝藏格放路障，得到 %+v", a)
 	}
 	if !g.act(action{"card", 0, 16}) {
@@ -231,7 +231,7 @@ func TestAutoPortal(t *testing.T) {
 		t.Fatal("护盾可以免租，跃迁也不会触发终点的地雷")
 	}
 	g.Traps[16] = "mine"
-	if !g.act(g.auto()) || !g.act(g.auto()) || p.Pos != 40 || p.Cash != 250 || p.Shields != 1 {
+	if !g.act(g.auto()) || !g.act(g.auto()) || p.Pos != 91 || p.Cash != 250 || p.Shields != 1 {
 		t.Fatal("入口地雷不能用护盾抵扣，应改走只需维修的支路")
 	}
 }
@@ -363,7 +363,7 @@ func TestPausedRoomLists(t *testing.T) {
 		g := newGame(0, 12, seats, 0, nil)
 		g.Turn = i
 		if i == 1 {
-			g.current().Pos, g.Phase, g.Remaining = 3, "fork", 2
+			g.current().Pos, g.Phase, g.Remaining = 4, "fork", 2
 		}
 		l.rooms[code] = &room{summary: summary{ID: code, Name: "小岛冒险"}, Paused: true, Game: g,
 			Members: []*member{{seat: seats[0]}, {seat: seats[1]}}}
@@ -374,7 +374,7 @@ func TestPausedRoomLists(t *testing.T) {
 	}
 	want := map[string]pausedTurn{
 		"123456": {ID: 1, Name: "白帆", Phase: "roll"},
-		"654321": {ID: 2, Name: "小岛", Pos: 3, Phase: "fork", Remaining: 2},
+		"654321": {ID: 2, Name: "小岛", Pos: 4, Phase: "fork", Remaining: 2},
 	}
 	for _, info := range byPlayer[1] {
 		if info.Progress == nil || *info.Progress != want[info.ID] {
@@ -436,8 +436,8 @@ func TestTransferCardEvents(t *testing.T) {
 		t.Fatal("金币磁铁只扣现有现金，不应使对手破产")
 	}
 	g.Used = false
-	p.Pos, q.Pos = 15, 31
-	if !g.act(action{Type: "card", Index: 0, Target: 1}) || p.Pos != 31 || q.Pos != 15 {
+	p.Pos, q.Pos = 3, 9
+	if !g.act(action{Type: "card", Index: 0, Target: 1}) || p.Pos != 9 || q.Pos != 3 {
 		t.Fatal("未能交换位置")
 	}
 	for _, id := range []int{1, 2} {

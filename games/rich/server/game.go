@@ -16,6 +16,7 @@ import (
 type tile struct {
 	Name, Kind     string
 	Price, Zone    int
+	Row            []int
 	Next, Back     []int
 	Entries, Exits []string
 }
@@ -29,8 +30,9 @@ type gift struct {
 var catalogJSON []byte
 
 var catalog struct {
-	Boards [][]tile
-	Cards  map[string]struct {
+	BoardVersion int
+	Boards       [][]tile
+	Cards        map[string]struct {
 		Name, Target string
 		Price        int
 	}
@@ -98,26 +100,27 @@ type event struct {
 	Played     *played `json:"played,omitzero"`
 }
 type game struct {
-	Map        int            `json:"map"`
-	Limit      int            `json:"limit"`
-	Round      int            `json:"round"`
-	Turn       int            `json:"turn"`
-	Seq        int            `json:"seq"`
-	Difficulty int            `json:"difficulty"`
-	Players    []player       `json:"players"`
-	Lots       []lot          `json:"lots"`
-	Traps      map[int]string `json:"traps"`
-	Market     [4][]int       `json:"market"`
-	Traded     bool           `json:"traded"`
-	Remaining  int            `json:"remaining"`
-	Reverse    bool           `json:"reverse"`
-	Flight     bool           `json:"flight"`
-	Phase      string         `json:"phase"`
-	Used       bool           `json:"used"`
-	Dice       []int          `json:"dice"`
-	Path       []int          `json:"path"`
-	Sale       []string       `json:"sale"`
-	Events     []event        `json:"events"`
+	BoardVersion int            `json:"boardVersion"`
+	Map          int            `json:"map"`
+	Limit        int            `json:"limit"`
+	Round        int            `json:"round"`
+	Turn         int            `json:"turn"`
+	Seq          int            `json:"seq"`
+	Difficulty   int            `json:"difficulty"`
+	Players      []player       `json:"players"`
+	Lots         []lot          `json:"lots"`
+	Traps        map[int]string `json:"traps"`
+	Market       [4][]int       `json:"market"`
+	Traded       bool           `json:"traded"`
+	Remaining    int            `json:"remaining"`
+	Reverse      bool           `json:"reverse"`
+	Flight       bool           `json:"flight"`
+	Phase        string         `json:"phase"`
+	Used         bool           `json:"used"`
+	Dice         []int          `json:"dice"`
+	Path         []int          `json:"path"`
+	Sale         []string       `json:"sale"`
+	Events       []event        `json:"events"`
 
 	board  []tile
 	rng    rand.PCG
@@ -131,7 +134,7 @@ func (g *game) die() int { return 1 + int(g.random()*6) }
 
 func newGame(island, rounds int, seats []seat, bots int, random func() float64) *game {
 	board := catalog.Boards[island]
-	g := &game{Map: island, Limit: rounds, Round: 1, Difficulty: 1, Market: [4][]int{{100}, {120}, {140}, {160}},
+	g := &game{BoardVersion: catalog.BoardVersion, Map: island, Limit: rounds, Round: 1, Difficulty: 1, Market: [4][]int{{100}, {120}, {140}, {160}},
 		Lots: make([]lot, len(board)), Traps: map[int]string{}, Phase: "roll", Dice: []int{}, Path: []int{}, Sale: []string{},
 		Events: []event{{Text: "出发啦！点地块查看价格与租金", Kind: "start"}}, board: board, random: random}
 	if random == nil {
@@ -296,24 +299,50 @@ func (g *game) ranking() []int {
 	})
 	return order
 }
-func (g *game) rent(i int) int {
-	l := g.Lots[i]
-	others := 0
-	for j, v := range g.Lots {
-		if j != i && v.Owner == l.Owner && g.board[j].Zone == g.board[i].Zone {
-			others++
-		}
+
+// 待售地按当前玩家买入后试算。两侧遇到空地或别人的房屋就断开。
+func (g *game) rentRow(i int) []int {
+	row := g.board[i].Row
+	if len(row) < 2 {
+		return row
 	}
-	price := float64(g.board[i].Price) * [5]float64{0, .55, 1, 1.65, 2.5}[l.Level]
-	if others >= 2 {
-		price *= 1.5
-	} else if others == 1 {
-		price *= 1.2
+	owner := g.Lots[i].Owner
+	if owner < 0 {
+		owner = g.Turn
 	}
+	start := slices.Index(row, i)
+	end := start + 1
+	for start > 0 && g.Lots[row[start-1]].Owner == owner {
+		start--
+	}
+	for end < len(row) && g.Lots[row[end]].Owner == owner {
+		end++
+	}
+	return row[start:end]
+}
+func (g *game) baseRent(i int) int {
+	price := float64(g.board[i].Price) * [5]float64{0, .55, 1, 1.65, 2.5}[g.Lots[i].Level]
 	if g.Map == 5 {
 		price *= 1.3
 	}
 	return int(math.Round(price))
+}
+func (g *game) rent(i int) int {
+	if g.Lots[i].Level == 0 {
+		return 0
+	}
+	total := 0
+	for _, j := range g.rentRow(i) {
+		total += g.baseRent(j)
+	}
+	return total
+}
+func (g *game) rentPlace(i int) string {
+	name := g.board[i].Name
+	if count := len(g.rentRow(i)); count > 1 {
+		return fmt.Sprintf("%s（%d 栋连排）", name, count)
+	}
+	return name
 }
 func (g *game) draw(n int) {
 	p := g.current()
@@ -375,7 +404,7 @@ func (g *game) pay(sum, recipient int) {
 		to.Cash += paid
 		p.Report.Paid += paid
 		to.Report.Collected += paid
-		g.note("pay", "%s · %s 向 %s 支付租金 %d", g.board[p.Pos].Name, p.Name, to.Name, paid)
+		g.note("pay", "%s · %s 向 %s 支付租金 %d", g.rentPlace(p.Pos), p.Name, to.Name, paid)
 		if paid < sum {
 			g.Events[0].Text += fmt.Sprintf("（应付 %d）", sum)
 		}

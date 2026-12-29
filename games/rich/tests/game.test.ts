@@ -26,6 +26,8 @@ const seats = [
   { id: 1, name: '一号', hero: 0 },
   { id: 2, name: '二号', hero: 3 },
 ]
+const pier = boards[0].findIndex((t) => t.lane === '灯塔栈桥')
+
 test('磁铁预览与入账都只收现有现金，同格换位仍由玩家决定', () => {
   const g = createGame(0, 24, [...seats, { id: 3, name: '三号', hero: 2 }, { id: 4, name: '四号', hero: 5 }])
   const [p, q, r, s] = g.players
@@ -54,16 +56,16 @@ test('换位后从对手所在格出发，按自己的资产提示风险，有�
   g.traps[5] = 'mine'
   assert.equal(rollCardHint(g, 'swap', q.pos), undefined)
 
-  q.pos = 21
-  g.traps[22] = 'mine'
+  q.pos = 33
+  g.traps[34] = 'mine'
   const before = structuredClone(g)
-  assert.deepEqual(rollCardHint(g, 'swap', q.pos), { stop: '必停椰林巷', text: '地雷 −400', warning: '会破产' })
+  assert.deepEqual(rollCardHint(g, 'swap', q.pos), { stop: '必停椰林桥', text: '地雷 −400', warning: '会破产' })
   assert.deepEqual(g, before)
   assert.ok(act(g, { type: 'card', index: 0, target: 1 }))
-  assert.equal(p.pos, 21)
+  assert.equal(p.pos, 33)
   assert.ok(act(g, { type: 'roll' }))
   assert.ok(act(g, { type: 'settle' }))
-  assert.equal(p.pos, 22)
+  assert.equal(p.pos, 34)
   assert.ok(p.out)
   assert.equal(q.cash, before.players[1].cash)
 })
@@ -74,9 +76,9 @@ test('换位后必停对手地皮，提示同时计入障碍、租金和自己�
     const [p, q] = g.players
     p.hand = ['swap']
     p.shields = shield
-    q.pos = 21
-    g.lots[22] = { owner: 1, level: 2 }
-    g.traps[22] = shield ? 'stop' : 'mine'
+    q.pos = 33
+    g.lots[34] = { owner: 1, level: 2 }
+    g.traps[34] = shield ? 'stop' : 'mine'
     const cash = p.cash
     assert.equal(
       rollCardHint(g, 'swap', q.pos)?.text,
@@ -92,8 +94,9 @@ test('换位后必停对手地皮，提示同时计入障碍、租金和自己�
 
 test('移动中加速、减速、连续切速都保留走过的步数，只等待剩余时间', () => {
   const g = createGame(0, 12, seats)
-  g.players[0].pos = 12
+  g.players[0].pos = 20
   act(g, { type: 'card', index: 0, target: 6 })
+  assert.equal(g.path.length, 6)
   const start = playback(100, 1)
   const fast = playback(1000, 2, start)
   assert.equal(fast.elapsed, 900)
@@ -116,18 +119,15 @@ test('八张路网的正反向都能回到起点，所有房产紧邻道路且�
     assert.equal(tiles[0].kind, 'start')
     for (let zone = 0; zone < 4; zone++) {
       const houses = tiles.filter((t) => t.zone === zone && t.plot)
-      assert.ok(houses.length >= 4 && houses.length <= 5, '每个街区保留四到五处房产')
+      assert.ok(houses.length >= 6 && houses.length <= 11, '每个街区保留六到十一处房产')
     }
     const cells = new Set(tiles.map((t) => t.x + ',' + t.z))
     assert.equal(cells.size, tiles.length)
-    assert.ok(tiles.filter((t) => t.next.length > 1).length >= 2)
+    assert.ok(tiles.length >= 75)
+    assert.ok(tiles.filter((t) => t.next.length > 1).length >= 5)
     const names = new Set<string>()
     const distance = (p: { x: number; z: number }, q: { x: number; z: number }) =>
       Math.abs(p.x - q.x) + Math.abs(p.z - q.z)
-    const plots = tiles.flatMap((t) => (t.plot ? [t.plot] : []))
-    for (const p of plots) {
-      assert.ok(plots.filter((q) => distance(p, q) === 1).length <= 1, '避免三栋房屋连成一片')
-    }
     for (const [i, t] of tiles.entries()) {
       for (const [j, other] of tiles.entries()) {
         if (distance(t, other) === 1) {
@@ -168,6 +168,37 @@ test('八张路网的正反向都能回到起点，所有房产紧邻道路且�
     }
   }
 })
+test('八岛每个岔口的正反向六步预览都能按所选方向走完，途中经过传送门不跃迁', () => {
+  for (const [map, board] of boards.entries()) {
+    const g = createGame(map, 24, seats)
+    g.phase = 'fork'
+    g.remaining = 6
+    for (const [pos, tile] of board.entries()) {
+      g.players[0].pos = pos
+      for (const reverse of [false, true]) {
+        if ((reverse ? tile.back : tile.next).length < 2) continue
+        g.reverse = reverse
+        const routes = rollRoutes(g)
+        assert.deepEqual([...new Set(routes.map((r) => r.choices[0]))], [0, 1])
+        for (const { choices, path, end } of routes) {
+          const play = structuredClone(g)
+          const walked: number[] = []
+          for (const index of choices) {
+            assert.ok(act(play, { type: 'fork', index }))
+            walked.push(...play.path)
+            assert.ok(act(play, { type: 'settle' }))
+          }
+          assert.equal(walked.length, 6)
+          assert.deepEqual(walked, path)
+          assert.equal(play.remaining, 0)
+          const portal = board[end].kind === 'portal'
+          assert.equal(play.players[0].report.portals, Number(portal))
+          assert.equal(play.players[0].pos, portal ? 1 : end)
+        }
+      }
+    }
+  }
+})
 test('掷骰后在岔路口选路，剩余点数与前进方向可保存，经过陷阱会立即停步', () => {
   const g = createGame(0, 24, seats)
   assert.ok(act(g, { type: 'card', index: 0, target: 6 }))
@@ -181,7 +212,7 @@ test('掷骰后在岔路口选路，剩余点数与前进方向可保存，经�
     choices.map((c) => c.path),
     [
       [5, 6],
-      [32, 33],
+      [pier, pier + 1],
     ],
   )
   assert.ok(!act(g, { type: 'fork', index: 2 }))
@@ -191,28 +222,28 @@ test('掷骰后在岔路口选路，剩余点数与前进方向可保存，经�
   act(g, { type: 'settle' })
   assert.equal(g.players[0].pos, 6)
   assert.ok(g.players[0].cash > 3200)
-  side.traps[32] = 'mine'
+  side.traps[pier] = 'mine'
   assert.ok(act(side, { type: 'fork', index: 1 }))
   act(side, { type: 'settle' })
-  assert.equal(side.players[0].pos, 32)
+  assert.equal(side.players[0].pos, pier)
   assert.equal(side.players[0].cash, 2800)
   assert.equal(side.phase, 'land')
   assert.equal(side.remaining, 0)
-  assert.equal(side.traps[32], undefined)
+  assert.equal(side.traps[pier], undefined)
 })
 test('路线图按实际距离排列走法，倒退时经过相同路格，越过起点不重复绕圈', () => {
-  const routes = itineraries(0, 0, 28)
+  const routes = itineraries(0, 0, 16)
   assert.deepEqual(
     routes.map((p) => p.steps.length - 1),
-    [26, 28],
+    [14, 16],
   )
-  assert.deepEqual(routes[0].turns, ['灯塔栈桥', '海风大道'])
-  assert.deepEqual(itineraries(0, 28, 0, true)[0].steps, [...routes[0].steps].reverse())
-  assert.deepEqual(itineraries(0, 31, 2)[0].steps, [31, 0, 1, 2])
-  assert.equal(itineraries(5, 0, 31).length, 5)
+  assert.deepEqual(routes[0].turns, ['灯塔栈桥', '渔港街'])
+  assert.deepEqual(itineraries(0, 16, 0, true)[0].steps, [...routes[0].steps].reverse())
+  assert.deepEqual(itineraries(0, 61, 2)[0].steps, [61, 0, 1, 2])
+  assert.equal(itineraries(5, 0, 77).length, 20)
 })
 test('起点规划整圈时保留选好的支路，走回或经过起点才完成', () => {
-  assert.deepEqual(lapRoutes(1).map(r => r.steps.length - 1), [18, 32, 32])
+  assert.deepEqual(lapRoutes(1).map(r => r.steps.length - 1), [28, 34, 62, 62, 66, 66, 68, 68, 72, 72])
   for (const [map, board] of boards.entries()) {
     for (const { steps } of lapRoutes(map)) {
       assert.equal(steps[0], 0)
@@ -234,29 +265,29 @@ test('岔路预览优先刚好停靠，避开提前拦停，也认得目标本�
   g.phase = 'fork'
   g.players[0].pos = 11
   g.remaining = 6
-  const treasure = itineraries(7, 11, 37)
+  const treasure = itineraries(7, 11, 88)
   assert.deepEqual(treasure.map(r => r.steps.length - 1), [2, 6])
   assert.equal(arrivalRoute(g, treasure), 1)
-  g.traps[37] = 'stop'
+  g.traps[88] = 'stop'
   assert.equal(arrivalRoute(g, treasure), 0)
 
   const neon = createGame(5, 40, seats)
   neon.phase = 'fork'
-  neon.players[0].pos = 34
+  neon.players[0].pos = 80
   neon.remaining = 5
   neon.traps[20] = 'mine'
-  const bay = itineraries(5, 34, 21)
+  const bay = itineraries(5, 80, 21)
   assert.deepEqual(bay[arrivalRoute(neon, bay)].turns, ['霓虹天桥'])
 })
 test('引路只标到途中第一个障碍，放置道具可越过障碍，倒退时不超出本次步数', () => {
   const g = createGame(0, 12, seats)
   const [a, b] = itineraries(0, 4, 12)
   g.players[0].pos = 4
-  g.traps = { 4: 'mine', 33: 'stop', 35: 'mine' }
+  g.traps = { 4: 'mine', [pier + 1]: 'stop', [pier + 3]: 'mine' }
   assert.equal(routeLimit(g, a.steps, 0), 2)
   assert.equal(routeLimit(g, b.steps, 0), 8)
-  assert.ok(targets(g, 'mine').includes(34))
-  delete g.traps[33]
+  assert.ok(targets(g, 'mine').includes(pier + 2))
+  delete g.traps[pier + 1]
   assert.equal(routeLimit(g, a.steps, 0), 4)
   g.phase = 'fork'
   g.remaining = 1
@@ -271,9 +302,9 @@ test('引路只标到途中第一个障碍，放置道具可越过障碍，倒�
 })
 test('同一路障只列一条路线，选较大点数后在岔路改道仍走足点数', () => {
   const g = createGame(0, 12, seats)
-  g.traps[32] = 'stop'
+  g.traps[pier] = 'stop'
   const routes = rollRoutes(g)
-  const blocked = routes.filter((route) => route.end === 32)
+  const blocked = routes.filter((route) => route.end === pier)
   assert.equal(blocked.length, 1)
   assert.deepEqual(blocked[0].points, [5, 6])
   assert.deepEqual(blocked[0].turns, ['灯塔栈桥'])
@@ -289,19 +320,19 @@ test('连续选路按剩余步数预览，保留提前踩雷的走法，标记�
   const g = createGame(5, 24, seats)
   g.players[0].pos = 7
   g.players[0].cash = 200
-  g.traps[35] = 'mine'
+  g.traps[81] = 'mine'
   act(g, { type: 'card', index: 0, target: 6 })
   act(g, { type: 'settle' })
   const routes = rollRoutes(g)
   assert.deepEqual(routes.map((r) => r.choices), [[0], [1, 0], [1, 1]])
-  assert.deepEqual(routes[1].path, [32, 33, 34, 35])
+  assert.deepEqual(routes[1].path, [78, 79, 80, 81])
   assert.equal(landing(g, routes[1].path).warning, '会破产')
   assert.deepEqual(routes[2].turns, ['地铁快线', '霓虹天桥'])
   act(g, { type: 'fork', index: 1 })
   act(g, { type: 'settle' })
   const marked = remainingRoute(g.map, routes[2].steps, g.players[0].pos, false, g.path)
-  assert.deepEqual(marked, [34, 39, 40, 41])
-  assert.deepEqual(rollRoutes(g).map((r) => r.path), [[35], [39, 40, 41]])
+  assert.deepEqual(marked, [80, 85, 86, 87])
+  assert.deepEqual(rollRoutes(g).map((r) => r.path), [[81], [85, 86, 87]])
 })
 test('连续岔路先比较每条支路的后果，传送后有盾免租时不报必破产', () => {
   const g = createGame(7, 40, seats)
@@ -324,9 +355,9 @@ test('连续岔路只在后续都要付租金时提示租金范围', () => {
   g.phase = 'fork'
   g.remaining = 7
   g.players[0].pos = 3
-  for (const i of [7, 10, 38]) g.lots[i] = { owner: 1, level: 1 }
+  for (const i of [7, 10, 83]) g.lots[i] = { owner: 1, level: 1 }
   const ways = rollRoutes(g).filter((r) => r.choices[0] === 0)
-  assert.deepEqual(branchCost(g, ways), { detail: '租金 330～462' })
+  assert.deepEqual(branchCost(g, ways), { detail: '租金 275～385' })
   g.lots[10].owner = 0
   assert.equal(branchCost(g, ways), undefined)
 })
@@ -336,7 +367,7 @@ test('连续倒退按入口标出每次转向，同一落点的两种走法都�
   g.phase = 'fork'
   g.reverse = true
   g.remaining = 6
-  const routes = rollRoutes(g).filter((r) => r.end === 38)
+  const routes = rollRoutes(g).filter((r) => r.end === 84)
   assert.deepEqual(routes.map((r) => r.choices), [[0, 1, 1], [1, 1]])
   assert.deepEqual(routes[0].turns, ['星光大道', '地铁快线', '中央大道'])
   assert.deepEqual(routes[1].turns, ['霓虹天桥', '中央大道'])
@@ -364,39 +395,42 @@ test('踩雷又付租时现金可能增加，按总资产解释自动卖股卖�
   assert.equal(forcedSale(before, g, 0), null)
 })
 test('沿路引导记住指定支路，转向后按现位置重算，路过目的地后收起', () => {
-  const [short, long] = itineraries(0, 0, 28)
+  const [short, long] = itineraries(0, 0, 16)
   assert.equal(remainingRoute(0, long.steps, 4, false, [1, 2, 3, 4])[1], 5)
-  assert.equal(remainingRoute(0, short.steps, 4, false, [1, 2, 3, 4])[1], 32)
-  assert.equal(remainingRoute(0, short.steps, 5, false, [5]).length, 24)
-  assert.deepEqual(remainingRoute(0, long.steps, 29, false, [27, 28, 29]), [])
+  assert.equal(remainingRoute(0, short.steps, 4, false, [1, 2, 3, 4])[1], pier)
+  assert.equal(remainingRoute(0, short.steps, 5, false, [5]).length, 12)
+  assert.deepEqual(remainingRoute(0, long.steps, 17, false, [15, 16, 17]), [])
   assert.deepEqual(remainingRoute(0, [1, 2, 3], 3, false, [3]), [])
-  assert.deepEqual(remainingRoute(0, long.steps, 1, true, []), itineraries(0, 1, 28, true)[0].steps)
-  const neon = itineraries(5, 7, 41)[0]
-  assert.deepEqual(remainingRoute(5, neon.steps, 34, false, [32, 33, 34]), [34, 39, 40, 41])
+  assert.deepEqual(remainingRoute(0, long.steps, 1, true, []), itineraries(0, 1, 16, true)[0].steps)
+  const neon = itineraries(5, 7, 87)[0]
+  assert.deepEqual(remainingRoute(5, neon.steps, 80, false, [78, 79, 80]), [80, 85, 86, 87])
 })
 test('岔路改道后，移动中的箭头和路线图立即沿用已选方向', () => {
   const g = createGame(0, 24, seats)
   g.players[0].pos = 4
   g.phase = 'fork'
   g.remaining = 11
-  const bridge = itineraries(0, 4, 35)[0].steps
-  assert.deepEqual(bridge, [4, 32, 33, 34, 35])
+  const bridge = itineraries(0, 4, pier + 3)[0].steps
+  assert.deepEqual(bridge, [4, pier, pier + 1, pier + 2, pier + 3])
   assert.ok(act(g, { type: 'fork', index: 0 }))
   const trail = remainingRoute(0, bridge, 4, false, [], g.path[0])
-  assert.deepEqual(trail.slice(1, 12), g.path)
+  assert.deepEqual(trail.slice(1, 11), g.path)
   assert.deepEqual(trail.slice(-5), bridge)
   assert.equal(routeLimit(g, trail, 0), 11)
-  const routes = itineraries(0, 4, 35, false, g.path[0])
+  const routes = itineraries(0, 4, pier + 3, false, g.path[0])
   assert.deepEqual(trail, routes[0].steps)
-  assert.ok(routes.every(r => r.steps.length === 37 && r.turns[0] === '金砂长滩'))
+  assert.deepEqual(routes.map((r) => r.steps.length), [43, 43, 49, 49, 61, 61, 67, 67])
+  assert.ok(routes.every((r) => r.turns[0] === '金砂长滩' && r.turns.at(-1) === '灯塔栈桥'))
   assert.ok(act(g, { type: 'settle' }))
+  assert.equal(g.phase, 'fork')
+  assert.equal(g.remaining, 1)
   const afterTurn = remainingRoute(0, trail, g.players[0].pos, false, g.path)
-  assert.deepEqual(afterTurn, trail.slice(11))
+  assert.deepEqual(afterTurn, trail.slice(10))
   // 再次回到原路口时，应当走栈桥，不能继续沿着上次选的主路绕圈。
   assert.deepEqual(remainingRoute(0, afterTurn, 4, false, [1, 2, 3, 4]), bridge)
   // 倒退时两条路线同样能到达，保留后续路口的选择。
-  const back = itineraries(5, 21, 38, true).find(r => r.steps[1] === 42)!
-  assert.deepEqual(remainingRoute(5, back.steps, 21, true, [], 20), [21, 20, 19, 36, 35, 34, 38])
+  const back = itineraries(5, 21, 84, true).find(r => r.steps[1] === 88)!
+  assert.deepEqual(remainingRoute(5, back.steps, 21, true, [], 20), [21, 20, 19, 82, 81, 80, 84])
 })
 test('路口可以连选多次，回头箭从交汇处沿支路倒退，陷阱按实际地块放置', () => {
   const g = createGame(5, 24, seats)
@@ -412,7 +446,7 @@ test('路口可以连选多次，回头箭从交汇处沿支路倒退，陷阱�
   assert.equal(g.remaining, 3)
   act(g, { type: 'fork', index: 1 })
   act(g, { type: 'settle' })
-  assert.equal(p.pos, 41)
+  assert.equal(p.pos, 87)
   p.pos = 19
   g.phase = 'roll'
   g.used = false
@@ -422,13 +456,13 @@ test('路口可以连选多次，回头箭从交汇处沿支路倒退，陷阱�
   assert.equal(g.phase, 'fork')
   assert.ok(g.reverse)
   assert.ok(act(g, { type: 'fork', index: 1 }))
-  assert.equal(g.path[0], 36)
+  assert.equal(g.path[0], 82)
   const a = createGame(0, 12, seats)
   a.players[0].hand = ['stop']
-  assert.deepEqual(targets(a, 'stop'), [1, 2, 3, 4, 5, 32, 6, 33])
-  assert.ok(!act(a, { type: 'card', index: 0, target: 34 }))
-  assert.ok(act(a, { type: 'card', index: 0, target: 33 }))
-  assert.equal(a.traps[33], 'stop')
+  assert.deepEqual(targets(a, 'stop'), [1, 2, 3, 4, 5, pier, 6, pier + 1])
+  assert.ok(!act(a, { type: 'card', index: 0, target: pier + 2 }))
+  assert.ok(act(a, { type: 'card', index: 0, target: pier + 1 }))
+  assert.equal(a.traps[pier + 1], 'stop')
 })
 test('银河大道用剩余步数抵达虫洞，跃迁计入星章并在出口购房', () => {
   const g = createGame(7, 24, seats)
@@ -515,8 +549,8 @@ test('总资产相同时按现金再按出发顺序决胜，结算解释与实�
   for (const tiedCash of [false, true]) {
     const g = createGame(0, 12, seats)
     if (!tiedCash) {
-      g.lots[32] = { owner: 0, level: 1 }
-      g.players[0].cash -= boards[0][32].price
+      g.lots[pier] = { owner: 0, level: 1 }
+      g.players[0].cash -= boards[0][pier].price
     }
     g.turn = 1
     g.round = 12
@@ -529,7 +563,7 @@ test('总资产相同时按现金再按出发顺序决胜，结算解释与实�
 test('路障中断移动，越过起点的奖励只结算一次，倒退不领', () => {
   const g = createGame(0, 12, seats)
   const p = g.players[0]
-  p.pos = 31
+  p.pos = boards[0][0].back[0]
   g.traps[1] = 'stop'
   assert.ok(act(g, { type: 'card', index: 0, target: 4 }))
   assert.deepEqual(g.path, [0, 1])
@@ -538,7 +572,7 @@ test('路障中断移动，越过起点的奖励只结算一次，倒退不领',
   assert.equal(g.traps[1], undefined)
   assert.equal(act(g, { type: 'settle' }), false)
   g.phase = 'move'
-  g.path = [0, 31]
+  g.path = [0, boards[0][0].back[0]]
   g.reverse = true
   g.remaining = 2
   act(g, { type: 'settle' })
@@ -574,26 +608,25 @@ test('无效目标不消耗卡片，免租盾先于变卖房产和破产', () =>
   assert.equal(g.phase, 'over')
   assert.equal(g.turn, 1)
 })
-test('购地预览按同色地段加成报价，购买后和变卖后重新计算', () => {
+test('买下隔壁后两处都收整排房租，变卖一处后另一处只收自己的租金', () => {
   const g = createGame(0, 12, seats)
   g.lots[1] = { owner: 0, level: 1 }
   g.players[0].pos = 2
   g.phase = 'land'
   const quote = rent(g, 2, 1)
-  assert.equal(quote, 396)
+  assert.equal(quote, 275 + 330)
   const buy = propertyChange(g, 2, 0)
-  const first = rent(g, 1)
   act(g, { type: 'buy' })
   assert.equal(rent(g, 2), quote)
-  assert.equal(buy.neighbors, 1)
-  assert.equal(buy.extraRent, rent(g, 1) - first)
+  assert.equal(rent(g, 1), quote)
+  assert.deepEqual(buy.row, [1, 2])
   assert.equal(buy.cash, g.players[0].cash)
   const sale = propertyChange(g, 1, 0, true)
   const total = assets(g, 0)
   g.phase = 'roll'
   act(g, { type: 'sell', index: 1 })
   assert.equal(rent(g, 2), 330)
-  assert.equal(sale.extraRent, rent(g, 2) - quote)
+  assert.deepEqual(sale.remaining, [{ index: 2, rent: rent(g, 2) }])
   assert.equal(sale.gain, assets(g, 0) - total)
 })
 test('火箭背包至少两步，路障会拦停，五点有支路可避开的租金不报必破产', () => {
@@ -604,7 +637,7 @@ test('火箭背包至少两步，路障会拦停，五点有支路可避开的�
   g.players[0].cash = 350
   g.lots[5] = { owner: 1, level: 4 }
   assert.equal(rollCardHint(g, 'boost'), undefined)
-  g.lots[32] = { owner: 1, level: 4 }
+  g.lots[pier] = { owner: 1, level: 4 }
   assert.deepEqual(rollCardHint(g, 'boost'), { text: '合计 5 点', warning: '会破产' })
   g.players[0].shields = 1
   assert.equal(rollCardHint(g, 'boost'), undefined)
@@ -648,14 +681,14 @@ test('放置地雷时近路被拦，先预览能绕过去的支路，仍能换�
   const g = createGame(7, 12, seats)
   g.players[0].pos = 11
   g.players[0].cash = 300
-  g.traps[36] = 'stop'
-  const [open, blocked] = placementRoutes(g, 37)
-  assert.deepEqual(open.steps, [11, 12, 13, 14, 15, 40, 37])
+  g.traps[87] = 'stop'
+  const [open, blocked] = placementRoutes(g, 88)
+  assert.deepEqual(open.steps, [11, 12, 13, 14, 15, 91, 88])
   assert.equal(trapLanding(g, open.steps.slice(1), 'mine')?.warning, '会破产')
-  assert.deepEqual(blocked.steps, [11, 36, 37])
+  assert.deepEqual(blocked.steps, [11, 87, 88])
   assert.equal(trapLanding(g, blocked.steps.slice(1), 'mine'), null)
   g.traps[12] = 'mine'
-  assert.deepEqual(placementRoutes(g, 37)[0], blocked)
+  assert.deepEqual(placementRoutes(g, 88)[0], blocked)
 })
 test('落点试算依次扣地雷和租金，区分卖股、卖房和破产，保留原局', () => {
   const g = createGame(0, 12, seats)
@@ -771,10 +804,10 @@ test('经过起点再到幸运卡，逐次计算实际能抽几张和满牌折�
     const p = g.players[0]
     p.hero = 4
     p.hand = Array(held).fill('steer')
-    p.pos = 29
+    p.pos = boards[3][0].back[0]
     g.phase = 'move'
-    g.path = [0, 1, 2, 3]
-    g.remaining = 4
+    g.path = [0, 1, 2, 3, 4, 5]
+    g.remaining = 6
     const cash = p.cash
     const detail = ['起点 +600', draw && '抽 ' + draw + ' 张卡', coins && '满手牌 +' + coins].filter(Boolean)
     assert.equal(landing(g, g.path).detail, detail.join(' · '))

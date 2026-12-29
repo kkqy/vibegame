@@ -100,7 +100,7 @@ export function traffic(
         m.position.set(
           -rx - 2.25 + 5.31 * u,
           -0.581 + 0.036 * Math.sin(t * 3 + i),
-          -0.62 + 1.56 * u + 0.134 * q,
+          4.1 - rz + 0.6 * Math.sin(2 * u) + 0.134 * q,
         )
         m.rotation.y = t * 0.35 + i
         m.rotation.z = 0.082 * Math.sin(t * 2.43 + i)

@@ -117,6 +117,38 @@
   width: var(--hud);
   gap: 15px;
 }
+.miniMap {
+  display: none;
+}
+@media (min-width: 1024px) and (min-height: 760px) and (min-aspect-ratio: 1/1) {
+  .miniMap {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: min(18dvh, 172px);
+    border: 3px solid white;
+    border-radius: 20px;
+    overflow: hidden;
+    color: #164877;
+    background: #1680ac;
+    box-shadow: 0 3px #1165a8, 0 6px 12px #00527e36;
+  }
+  .miniMap > svg {
+    width: 100%;
+    min-height: 0;
+    flex: 1;
+  }
+  .miniMap span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    background: #fffdf5;
+    padding: 3px 0 1px;
+    width: 100%;
+    font-size: 13px;
+  }
+}
 .person {
   position: relative;
   border-radius: 22px;
@@ -422,7 +454,7 @@
   filter: grayscale(0.62);
 }
 .purchase {
-  left: 53%;
+  left: 50%;
   bottom: calc(var(--bottom) + 12px);
   translate: -50% 0;
   justify-content: space-around;
@@ -441,6 +473,9 @@
 }
 .purchase .btn {
   padding: 0.5em 1.15em;
+}
+.purchase .row:last-child {
+  flex-shrink: 0;
 }
 .purchase .houseDetail {
   flex-direction: column;
@@ -877,8 +912,16 @@
   }
 }
 @media (max-width: 374px) and (max-aspect-ratio: 999/1000) {
-  .tools button:nth-last-child(4) {
-    display: none;
+  /* 跟随是默认视角。小屏也能随时切回全景，查看另外几条路。 */
+  .gameTop {
+    --d: clamp(36px, 11vw, 40px);
+    gap: 4px;
+  }
+  .tools {
+    gap: 4px;
+  }
+  .mapName {
+    padding-inline: 5px;
   }
   .card {
     width: 54px;
@@ -997,6 +1040,31 @@
     font-size: 12px;
   }
 }
+@media (max-width: 568px) {
+  .purchase {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .purchase .row {
+    gap: 6px;
+  }
+  .purchase .art {
+    width: 36px;
+  }
+  .purchase .btn,
+  .purchase .soft {
+    padding-inline: 10px;
+    min-height: 40px;
+    font-size: 15px;
+  }
+  .purchase h3 {
+    font-size: 15px;
+  }
+  .purchase p,
+  .purchase small {
+    font-size: 13px;
+  }
+}
 /* 窄横屏把五六张牌排在玩家栏正下方，卡名不挤成四行，棋盘中间仍能点选。 */
 @media (min-aspect-ratio: 1/1) and (max-width: 568px) and (min-height: 280px) {
   .hand:has(> :nth-child(5)) {
@@ -1023,7 +1091,7 @@
 }
 /* 矮横屏四人排一列时，第三和第四位会被选路或购地面板挡住。 */
 @media (max-height: 370px) and (min-aspect-ratio: 1/1) {
-  .score:has(> :nth-child(3)) {
+  .score:has(> .person:nth-child(3)) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
@@ -1462,8 +1530,9 @@
     top: calc(var(--top) + var(--d) + 4dvh);
     padding-left: calc(var(--mx) + var(--hud) + 20px);
   }
-  /* 选路时这行正好压在 A、B 上。保留聊天入口和未读数，收起临时气泡。 */
-  .match:has(.forkChoice) .quip {
+  /* 窄横屏收起挡住路标和房屋的临时气泡，保留收支、聊天入口和未读数。 */
+  .match:has(.forkChoice) .quip,
+  .match:has(.purchase) .quip:not(.damage, .receipt) {
     display: none;
   }
 }
@@ -2045,6 +2114,17 @@
 .forkChoice small span {
   display: block;
 }
+.forkChoice .shortcut {
+  display: inline-block;
+  margin-left: 5px;
+  border-radius: 6px;
+  padding: 1px 4px;
+  background: #d0f4eb;
+  color: #04634c;
+  font-size: 12px;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 .rentOwner {
   display: inline-flex;
   flex: none;
@@ -2091,11 +2171,12 @@
   .rentOwner .face {
     width: 16px;
   }
-  .forkChoice .row button svg {
+  .forkChoice .row button svg,
+  .forkChoice .shortcut span {
     display: none;
   }
 }
-@media (min-width: 460px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
+@media (min-width: 440px) and (max-height: 560px) and (min-aspect-ratio: 1/1) {
   .forkChoice {
     width: max-content;
     max-width: 96vw;
@@ -2137,6 +2218,11 @@
     }
     .forkChoice .row button {
       padding-inline: 4px;
+    }
+  }
+  @media (max-height: 315px) {
+    .forkChoice .row button {
+      line-height: 1.22;
     }
   }
 }
@@ -2245,6 +2331,24 @@
   margin: 6px 0;
   overflow-wrap: anywhere;
 }
+.holdingGroup {
+  display: grid;
+  gap: 3px;
+}
+.holdingGroup:has(> b) {
+  padding: 0 4px 4px;
+  border-radius: 16px;
+  background: #ffe691;
+}
+.holdingGroup > b {
+  padding: 5px 8px 2px;
+  color: #804009;
+  font-size: 14px;
+}
+.holdingGroup > b ~ .holding {
+  background: #fffdf4;
+  border-radius: 10px;
+}
 .holding {
   background: #ddf4ff;
   padding: 8px 10px;
@@ -2338,8 +2442,71 @@
   justify-content: space-between;
   gap: 4px;
 }
-.previewLine b small {
-  font-size: 12px;
+.property:has(.rentStreet) {
+  gap: 10px;
+}
+.rentStreet {
+  margin-top: 8px;
+  font-size: 14px;
+  text-align: center;
+}
+.rentStreet > div {
+  display: flex;
+  margin-top: 6px;
+  gap: 12px;
+}
+.rentStreet span {
+  position: relative;
+  flex: 1;
+  padding: 5px 0;
+  border-radius: 10px;
+  background: #e9eff5;
+  color: #536980;
+  font-size: 13px;
+}
+.rentStreet svg {
+  display: inline-block;
+  width: 19px;
+  vertical-align: -2px;
+  margin-right: 3px;
+}
+.rentStreet strong {
+  display: block;
+}
+.rentStreet .linked {
+  background: #d7f2ff;
+  color: #105996;
+}
+.rentStreet .linked + .linked::before {
+  content: '+';
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  translate: 0 -50%;
+  width: 12px;
+  font-weight: 900;
+}
+.rentStreet [aria-current='true'] {
+  background: #fff0a6;
+  color: #874312;
+  box-shadow: inset 0 0 0 2px #ffb72a;
+}
+@media (max-width: 399px), (max-height: 550px) {
+  .rentStreet,
+  .rentStreet span {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .rentStreet span {
+    padding: 3px 0;
+  }
+  .rentStreet > div {
+    margin-top: 3px;
+  }
+  .rentStreet svg {
+    width: 15px;
+    margin-right: 1px;
+  }
 }
 .previewLine button,
 .previewLine small {
@@ -2383,6 +2550,12 @@
     grid-template-columns: 1fr minmax(260px, 1.12fr);
     gap: 6px 18px;
     align-items: center;
+  }
+  .rentStreet {
+    margin-top: 0;
+  }
+  .property:has(.rentStreet) .houseTop {
+    grid-row-end: 6;
   }
   .houseTop {
     grid-row: 1/5;
@@ -2432,6 +2605,9 @@
     grid-row: 1/4;
     width: min(100%, 53dvh);
     justify-self: center;
+  }
+  .property:has(.rentStreet):has(.rents:last-child) .showHouse {
+    grid-row-end: 5;
   }
   .property:has(.rents:last-child) .houseTop h3 {
     justify-content: flex-start;
@@ -3299,6 +3475,9 @@ button.quip.peek {
   .property .rents {
     gap: 3px;
   }
+  .rentStreet:has(span:nth-child(4)) svg {
+    display: none;
+  }
   .property .rents b {
     font-size: 15px;
   }
@@ -3322,6 +3501,41 @@ button.quip.peek {
   .property .propertyActions button,
   .property .previewLine :is(button, small) {
     white-space: nowrap;
+  }
+}
+@media (max-height: 355px) and (orientation: landscape), (max-height: 540px) and (orientation: portrait) {
+  .property:has(.rentStreet) {
+    line-height: 1.25;
+    row-gap: 4px;
+  }
+  .property .saleImpact {
+    padding: 3px 5px;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .property .rents button {
+    padding: 2px 0;
+  }
+  .property .propertyActions button {
+    min-height: 36px;
+  }
+  .property:has(.rentStreet) .showHouse {
+    max-width: 98px;
+    justify-self: center;
+  }
+}
+@media (max-height: 305px) and (orientation: landscape) {
+  .panel:has(.property .saleImpact) .pad {
+    padding-block: 4px;
+  }
+  .property:has(.rentStreet):has(.saleImpact) .houseTop {
+    grid-row-end: 4;
+  }
+  .property:has(.rentStreet):has(.saleImpact) .previewLine {
+    grid-area: 4 / 1;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
   }
 }
 @media (max-width: 430px), (max-height: 560px) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { act, assets, autoAction, createGame, trapSites } from '../shared/game.ts'
+import { boards } from '../shared/world.ts'
 
 const seats = [
   { id: -1, name: '一号', hero: 0 },
@@ -107,8 +108,8 @@ test('标准档末轮不把买地、加盖的本金当收益，遥控骰和岔�
   assert.equal(p.pos, 6)
   assert.ok(assets(g, 0) >= before + 350)
 
-  // 走主路能以九折买下珊瑚街，增值 80；另一条路能拿到至少 350。
-  p.pos = 26
+  // 走主路能以九折买下珊瑚街区地皮，增值 80；另一条路能拿到至少 350。
+  p.pos = 56
   g.phase = 'fork'
   g.remaining = 2
   assert.equal(autoAction(g).index, 1)
@@ -116,12 +117,12 @@ test('标准档末轮不把买地、加盖的本金当收益，遥控骰和岔�
 
 test('末轮遥控骰按出牌后空位区分用不上的卡和能折现的邀约', () => {
   for (const difficulty of [1, 2]) {
-    // 奶油路走 5 步能领 150，走 6 步可抽卡。蜜糖街附近的邀约会给两张卡。
+    // 奶油路走 5 步能领 150，走 4 步可抽卡。可可湾附近的邀约会给两张卡。
     for (const [pos, held, steps, coins] of [[1, 6, 5, 150], [15, 5, 6, 150], [15, 6, 3, 160]]) {
       const g = createGame(3, 40, seats, difficulty)
       g.traded = true
       g.round = g.limit
-      g.seed = 0
+      g.seed = 2
       const p = g.players[0]
       p.pos = pos
       p.cash = 100
@@ -140,7 +141,7 @@ test('有把握过起点时不掉头，过圈后仍可能破产才用回头箭',
   for (const difficulty of [1, 2]) {
     const g = createGame(3, 12, [seats[1], seats[0]], difficulty)
     const p = g.players[0]
-    p.pos = 29
+    p.pos = boards[3][0].back[0]
     p.cash = 5000
     p.hand = ['back']
     g.traded = true
@@ -155,12 +156,12 @@ test('有把握过起点时不掉头，过圈后仍可能破产才用回头箭',
 
 test('正反支出相同且倒退碰不到起点时，末轮前保留回头箭', () => {
   for (const level of [1, 2]) {
-    const g = createGame(1, 12, seats, level)
+    const g = createGame(3, 12, seats, level)
     g.traded = true
     const p = g.players[0]
     p.hand = ['back']
     p.shields = 1
-    p.pos = 35
+    p.pos = 56
     g.round = 11
     assert.equal(autoAction(g).type, 'roll')
     g.round = 12
@@ -199,14 +200,14 @@ test('电脑放路障避开维修站、对手房产和会把自己送去交租�
     p.shields = 1
     for (const i of [1, 17]) g.lots[i] = { owner: 1, level: 3 }
     for (const i of trapSites(g).keys()) {
-      if (![16, 17, 40].includes(i)) g.traps[i] = 'stop'
+      if (![16, 17, 91].includes(i)) g.traps[i] = 'stop'
     }
     // 固定休闲电脑本回合愿意用卡，避免因随机留牌而误判。
     g.seed = 681
     assert.equal(autoAction(g).type, 'roll')
-    delete g.traps[37]
+    delete g.traps[88]
     g.seed = 681
-    assert.deepEqual(autoAction(g), { type: 'card', index: 0, target: 37 })
+    assert.deepEqual(autoAction(g), { type: 'card', index: 0, target: 88 })
     assert.ok(act(g, { type: 'card', index: 0, target: 16 }))
   }
 })

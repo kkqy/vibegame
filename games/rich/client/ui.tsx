@@ -23,6 +23,8 @@ import type { Game } from '../shared/game.ts'
 import { progress } from './challenge.ts'
 import { medals } from './album.ts'
 import { RouteMap } from './RouteMap.tsx'
+import { symbolURL } from './road.ts'
+import { kinds, tileStyles } from './tileStyle.ts'
 import { prefs, volume, sound, speak, stopLine } from './audio.ts'
 import { captions, voices, cues } from './lines.ts'
 
@@ -218,14 +220,14 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
   const [tab, setTab] = useState(0)
   return (
     <Modal title="玩法指南" onClose={close} kind="guide">
-      <Tabs options={['玩法', '卡片', '地图']} selected={tab} select={setTab} />
+      <Tabs options={['玩法', '图例', '卡片', '地图']} selected={tab} select={setTab} />
       <div className="stack pad" key={tab}>
         {tab === 0 && practice && (
           <button className="practiceEntry" onClick={practice}>
             <Art i={13} />
             <span>
               <b>上手练习</b>
-              <small>选路、买房，收下第一笔租金</small>
+              <small>选路、买房，试试连排收租</small>
             </span>
             <ChevronRight />
           </button>
@@ -245,17 +247,17 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
             [
               MapPinned,
               '分岔选路',
-              '掷骰前或遇到连续岔路时，点「看落点」比较各条路线，选个目的地让金色箭头引路。到了岔路口，可以跟着箭头走，也可以改道。正好停在路口可得 150 金币，下次掷骰再选。用回头箭倒退时也能在交汇处选路。',
+              '点「看落点」比较走法。想早点回起点领奖，跟着「近路」走。绕远路有机会遇到更多地皮和宝藏。正好停在路口可得 150 金币，下次掷骰再选。用回头箭倒退时也能在交汇处选路。',
             ],
             [
               Blocks,
               '投资与收租',
-              '路旁小屋可以购买，买下后插上你的旗帜，再次停留可升级，最高是 4 级酒店。浅色路格标售价，买下后显示房主色、星级和租金。对手经过无需付费，停下才收租。持有同色区 2 处房产，租金加 20%，3 处起加 50%。',
+              '点方形地皮看售价和租金。停下可买房，再停下可升级，最高为 4 级酒店。同侧相邻的房屋归同一人就连成一排，金边把它们连起来。对手停在其中任一格，要付整排租金，路过免费。卖掉中间一栋，两边就分开收租。',
             ],
             [
               MapPinned,
               '探索小岛',
-              '点地图名打开路线图，可以跟随角色，也能选目的地比较不同走法。点「沿路引导」后跟着金色箭头走。点房屋或路面看详情，拖动旋转，滚轮或双指缩放。宝藏格送金币，爱心格可接受岛民邀约，问号格有奖有罚，道具店能买卡，维修站收 250 金币。',
+              '点岛名打开路线图，选好目的地后点「沿路引导」，跟着金色箭头走。拖动棋盘旋转，滚轮或双指缩放。点格子看详情。圆形设施里，宝藏送金币，邀约能挑礼物，奇遇有奖有罚，维修扣 250 金币。抽卡免费，买卡要花金币。',
             ],
             [
               ChartCandlestick,
@@ -291,7 +293,29 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
               </div>
             </section>
           ))}
-        {tab === 1 &&
+        {tab === 1 && (
+          <>
+            <section className="streetKey">
+              <div aria-hidden="true">
+                <img src={symbolURL('land', 0, 1)} alt="" />
+                <img src={symbolURL('land', 0, 1)} alt="" />
+              </div>
+              <b>金边相连，整排收租</b>
+              <small>底色认房主，星星看等级</small>
+              <p>停在任一栋，付 <b>275 + 330 = 605</b> 金币</p>
+            </section>
+            <div className="tileKey">
+              {kinds.map((kind) => (
+                <div key={kind}>
+                  <img src={symbolURL(kind)} alt="" />
+                  <b>{tileStyles[kind].label}</b>
+                  <small>{tileStyles[kind].hint}</small>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+        {tab === 2 &&
           deck.map((k, i) => (
             <section key={k} className="info">
               <Art i={i} />
@@ -301,7 +325,7 @@ export function Guide({ close, practice }: { close: () => void; practice?: () =>
               </div>
             </section>
           ))}
-        {tab === 2 &&
+        {tab === 3 &&
           maps.map((m, i) => (
             <section key={i} className="info">
               <Preview map={i} />
@@ -397,15 +421,20 @@ export function Heroes({
     </>
   )
 }
-export function Plan({ map, hero, close }: { map: number; hero: number; close: () => void }) {
+function MapSize({ map }: { map: number }) {
   const board = boards[map]
+  return (
+    <span className="mapSize">
+      <span>{board.length} 格 · </span>{board.filter((t) => t.kind === 'fork').length} 处岔路
+    </span>
+  )
+}
+export function Plan({ map, hero, close }: { map: number; hero: number; close: () => void }) {
   return (
     <Modal title={maps[map].name + ' · 路线图'} kind="atlas" onClose={close}>
       <div className="pad openingPlan">
         <div className="rule">
-          <b>
-            {board.length} 格 · {board.filter((t) => t.kind === 'fork').length} 处岔路
-          </b>
+          <b><MapSize map={map} /></b>
           {maps[map].desc}
         </div>
         <RouteMap map={map} hero={hero} />
@@ -427,10 +456,10 @@ export function Challenges({
   const goals = progress(map, g)
   const tip = [
     '灯塔栈桥比金砂长滩少走 2 步，更快回到起点。',
-    '爱心格有岛民邀约。挑同一街区的小屋，第三处可让租金加成升到 50%。',
+    '停在岛民邀约格可以挑礼物。买同街区的房子时，优先挑同侧相邻的，连排后一起收租。',
     '顺行过起点送护盾。少买一处房，或在收官前卖出股票，能多留些现金。',
     '每次多抽一张卡。尽早持股，每 4 回合可领一次股息。',
-    '走驼铃商道能经过宝藏格。点路线图上的星星，算好要走的步数。',
+    '走驼铃商道能经过宝藏格。点路线图上的宝箱，算好要走的步数。',
     '选地铁快线，走 3 步到交叉口，可再转上霓虹天桥。',
     '每回合可交易一次。先分三轮各买一个街区的股票，再用建造锤升级房屋。',
     '沿星环大道、星港街到东侧岔路，走银河大道 1 步就是传送门。',
@@ -560,6 +589,7 @@ export function MapPicker({
       <h3>
         <MapPinned />
         选择地图
+        <MapSize map={map} />
         {single && (
           <button type="button" className="medalLink" onClick={() => openBook(true)}>
             <Star />

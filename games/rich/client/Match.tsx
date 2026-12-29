@@ -28,7 +28,7 @@ import { boards, cards, colors, deck, maps, heroes, districts } from '../shared/
 import { encounters } from '../shared/encounters.ts'
 import {
   assets,
-  bonus,
+  baseRent,
   cost,
   directions,
   dividends,
@@ -37,6 +37,8 @@ import {
   priceText,
   ranking,
   rent,
+  rentPlace,
+  rentRow,
   resale,
   targets,
   type Action,
@@ -49,9 +51,9 @@ import { captions, type Cue } from './lines.ts'
 import { routeColors } from './road.ts'
 import { stages } from './buildings.ts'
 import Board from './Board.tsx'
-import { RouteMap } from './RouteMap.tsx'
-import { followsRoute, placementRoutes, remainingRoute, rollRoutes } from './itinerary.ts'
-import { branchCost, cardEffect, collectedRent, demolitionLoss, forcedSale, landing, landmarkHint, pastLastRoll, propertyChange, rentBanner, resultLog, rollCardHint, shieldHint, trapLanding, victoryReason, visitOffer } from './forecast.ts'
+import { MiniMap, RouteMap } from './RouteMap.tsx'
+import { followsRoute, itineraries, placementRoutes, remainingRoute, rollRoutes } from './itinerary.ts'
+import { branchCost, cardEffect, collectedRent, demolitionLoss, forcedSale, landing, landmarkHint, pastLastRoll, propertyChange, rentBanner, rentLabel, resultLog, rollCardHint, shieldHint, trapLanding, victoryReason, visitOffer } from './forecast.ts'
 import { Property } from './Property.tsx'
 import { Market } from './Market.tsx'
 import { FinalRanking, Report } from './Report.tsx'
@@ -168,7 +170,7 @@ export default function Match({
     [tab, switchTab] = useState(0)
   const [reset, center] = useState(0)
   const [spot, locate] = useState(-1)
-  const [follow, setFollow] = useState(localStorage.getItem(saveKey('camera')) === 'follow')
+  const [follow, setFollow] = useState(localStorage.getItem(saveKey('camera')) !== 'overview')
   const [overview, overviewAt] = useState(-1)
   function camera(track: boolean) {
     locate(-1)
@@ -323,7 +325,7 @@ export default function Match({
       const paid = collectedRent(g, before, seat)
       if (e.kind !== 'out') say('rent', p.hero)
       else if (paid !== undefined) {
-        notice(`${board[current.pos].name} · 应收 ${priceText(rent(g, current.pos))}\n实收租金 ${priceText(paid)}`)
+        notice(`${rentPlace(g, current.pos)} · 应收 ${priceText(rent(g, current.pos))}\n实收租金 ${priceText(paid)}`)
       }
     } else if (events.some((evt) => evt.kind === 'trap') && g.phase !== 'roll') say('trap')
     else if (e?.kind === 'pay' || e?.kind === 'out') say('pay')
@@ -349,9 +351,14 @@ export default function Match({
     land = g.lots[landId]
   const choosingLand = mine && g.phase === 'land'
   const purchase = choosingLand ? propertyChange(g, landId, seat) : null
+  const joinsBoth = purchase && !land.level && purchase.row[0] !== landId && purchase.row.at(-1) !== landId
   const forks = g.phase === 'fork' ? directions(g) : []
   const chooseDirection = mine && forks.length > 0
   const preferred = forks.findIndex((option) => option.path[0] === marked[1])
+  // 只比较顺行路程，后面的岔路也按最短走法计算。两边一样远时不标近路。
+  const homeSteps = chooseDirection && !g.reverse
+    ? forks.map(({ path }) => itineraries(g.map, path[0], 0)[0].steps.length)
+    : []
   const built = mine && g.phase === 'next' && board[landId].plot && ['buy', 'home'].includes(last.kind)
   const frameArea =
     (chooseDirection || choosingLand || !!built) && overview !== g.seq && !(built && overview === g.seq - 1)
@@ -437,10 +444,13 @@ export default function Match({
   const rank = ranking(g)
   const place = '你排第 ' + (rank.indexOf(seat) + 1) + ' 名'
   const resultTitle = newMedals.length ? place + ' · 新获 ' + newMedals.length + ' 枚星章' : '本局结算 · ' + place
-  const homes =
-    estate < 0
-      ? []
-      : g.lots.flatMap((l, i) => (l.owner === estate ? [i] : [])).sort((a, b) => rent(g, b) - rent(g, a))
+  const homes = estate < 0 ? [] : g.lots.flatMap((l, i) => (l.owner === estate ? [i] : []))
+  const streets = homes
+    .flatMap((i) => {
+      const row = rentRow(g, i)
+      return row[0] === i ? [row] : []
+    })
+    .sort((a, b) => rent(g, b[0]) - rent(g, a[0]))
   const offer = mine && g.phase === 'visit' ? visitOffer(g) : null
   const futureTurns = g.limit - g.round
   // 掷骰前只有卖房会产生这一步的金币记录，不能沿用上一位玩家的收款。
@@ -540,7 +550,7 @@ export default function Match({
         <button className="bubble" aria-label="离开对局" onClick={exit}>
           <Home />
         </button>
-        <button className="mapName" onClick={() => show('map')}>
+        <button className="mapName" title="查看路线图" onClick={() => show('map')}>
           <MapPinned />
           {maps[g.map].name}
           <b>
@@ -606,6 +616,7 @@ export default function Match({
             {i === g.turn && <ChevronRight />}
           </button>
         ))}
+        {zoomed && !over && <MiniMap game={g} marked={marked} open={() => show('map')} />}
       </div>
       {!over && (
         <div className="noticeRow">
@@ -671,7 +682,7 @@ export default function Match({
                 ) : (
                   <>
                     <span>{g.players[g.lots[spot].owner].name}</span>
-                    租金 {priceText(rent(g, spot))}
+                    {rentLabel(g, spot)} {priceText(rent(g, spot))}
                   </>
                 )}
               </small>
@@ -787,12 +798,16 @@ export default function Match({
                 <button
                   key={index}
                   className={preferred === index ? 'preferred' : ''}
+                  title={homeSteps.length ? '沿路回起点最短 ' + homeSteps[index] + ' 步' : undefined}
                   style={{ '--route': routeColors[index] } as CSSProperties}
                   onClick={() => play({ type: 'fork', index })}
                 >
                   <b>{index ? 'B' : 'A'}</b>
                   <span>
                     {name}
+                    {homeSteps[index] < homeSteps[1 - index] && (
+                      <span className="shortcut"><span>回起点</span>近路</span>
+                    )}
                     {quote ? (
                       <small>
                         {board[i].kind === 'land' && (
@@ -829,12 +844,14 @@ export default function Match({
                 {board[landId].name} · {stages[land.level + 1]} {time}
               </h3>
               <p>
-                租金 {land.level > 0 && rent(g, landId) + ' → '}
-                {rent(g, landId, land.level + 1)}
-                {bonus(g, landId) > 0 && ' · 含街区加成 +' + bonus(g, landId) + '%'}
+                {rentLabel(g, landId)} {land.level > 0 && priceText(rent(g, landId)) + ' → '}
+                {priceText(rent(g, landId, land.level + 1))}
               </p>
-              {purchase.neighbors > 0 && (
-                <p>同街区另 {purchase.neighbors} 处租金合计 +{purchase.extraRent}</p>
+              {purchase.row.length > 1 && (
+                <p>
+                  {joinsBoth ? '买下连通两边' : '停任一格收整排'} · 本栋{' '}
+                  {priceText(baseRent(g.map, landId, land.level + 1))}
+                </p>
               )}
               <small>
                 剩余 {priceText(purchase.cash)} 金币
@@ -1315,19 +1332,21 @@ export default function Match({
                   {g.players[estate].name} · 共 {homes.length} 处 · 房产价值{' '}
                   {priceText(assets(g, estate) - g.players[estate].cash - holdings(g, estate))}
                 </h3>
-                {homes.map((i) => (
-                  <button key={i} className="row holding" onClick={() => inspect(i)}>
-                    <i style={{ background: districts[board[i].zone] }} />
-                    <div>
-                      {board[i].name} <small>{stages[g.lots[i].level]}</small>
-                      <p>
-                        租金 {priceText(rent(g, i))}
-                        {bonus(g, i) > 0 && <span>含加成 {bonus(g, i)}%</span>}
-                      </p>
-                    </div>
-                    <strong>可售 {priceText(resale(g, i))}</strong>
-                    <ChevronRight />
-                  </button>
+                {streets.map((row) => (
+                  <div key={row[0]} className="holdingGroup">
+                    {row.length > 1 && <b>{row.length} 栋连排 · 停任一格收 {priceText(rent(g, row[0]))}</b>}
+                    {row.map((i) => (
+                      <button key={i} className="row holding" onClick={() => inspect(i)}>
+                        <i style={{ background: districts[board[i].zone] }} />
+                        <div>
+                          {board[i].name} <small>{stages[g.lots[i].level]}</small>
+                          <p>{row.length > 1 && '本栋'}租金 {priceText(baseRent(g.map, i, g.lots[i].level))}</p>
+                        </div>
+                        <strong>可售 {priceText(resale(g, i))}</strong>
+                        <ChevronRight />
+                      </button>
+                    ))}
+                  </div>
                 ))}
                 {!homes.length && <p>停在沿街小屋旁，就能买下自己的第一处房产。</p>}
               </section>

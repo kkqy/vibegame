@@ -12,23 +12,74 @@
 }
 .atlas .rule {
   padding: 5px 10px;
+  text-wrap: balance;
 }
 .atlasBody,
 .atlasAside {
   display: grid;
   gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 .streetPlan {
-  display: grid;
   position: relative;
   background: linear-gradient(135deg, #0f4e8230, #06396b66), var(--water);
-  border-radius: 17px;
+  border-radius: clamp(8px, 1.7vw, 17px);
   box-shadow: inset 0 2px 5px #10437380;
   width: min(100%, max(310px, (100dvh - 395px) * var(--ratio)));
   margin-inline: auto;
-  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: var(--ratio);
+  overflow: clip;
+  touch-action: none;
+  user-select: none;
+  align-self: center;
+}
+.atlasGrid {
+  display: grid;
+  position: absolute;
+  inset: 2.5%;
+  grid-template-columns: repeat(var(--cols), 1fr);
+  grid-template-rows: repeat(var(--rows), 1fr);
+  aspect-ratio: var(--ratio);
   container-type: inline-size;
 }
+.streetPlan.zoomed {
+  container-type: size;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  cursor: grab;
+}
+.zoomed .atlasGrid {
+  inset: 0 auto auto 0;
+  width: calc(clamp(44px, 20cqh, 56px) * var(--cols));
+}
+.mapScale {
+  background: #d9f1ff;
+  color: #085bab;
+  font-size: 14px;
+  gap: 4px;
+  border-radius: 18px;
+  padding: 5px 12px;
+  min-height: 34px;
+  white-space: nowrap;
+}
+@media (max-width: 550px), (max-height: 550px) {
+  .routeKey .mapScale {
+    font-size: 12px;
+    padding: 3px 7px;
+    min-height: 28px;
+  }
+}
+@media (min-aspect-ratio: 1/1) and (max-width: 520px) {
+  .routeKey .mapScale {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
 .atlasLandmark {
   position: absolute;
   translate: -50% -50%;
@@ -38,7 +89,10 @@
   background-size: 200% 400%;
   mask-image: radial-gradient(ellipse 50% 50%, #000 28%, transparent);
 }
-.streetPlan > svg {
+.kindKey {
+  display: none;
+}
+.atlasGrid > svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -52,29 +106,29 @@
   padding: 0;
   overflow: visible;
   touch-action: none;
-  font-size: clamp(12px, 3.1cqi, 17px);
+  --cell: calc(100cqi / var(--cols));
+  font-size: min(19px, var(--cell) * .54);
 }
 .streetPlan b {
-  color: white;
   display: grid;
   place-items: center;
   position: absolute;
-  inset: 15%;
+  inset: 10%;
+  pointer-events: none;
   border-radius: 50%;
-  text-shadow: 0 1px 2px #04417da3;
-  line-height: 1;
-  font-weight: 900;
-  box-shadow:
-    inset 0 -2px 0 #14478335,
-    0 1px 2px #12448b58;
+  box-shadow: 0 1px 2px #12448b58;
 }
 .streetPlan .land {
-  border-radius: 25%;
+  border-radius: 20%;
 }
-.streetPlan .land svg {
-  width: 67%;
-  height: 67%;
-  filter: drop-shadow(0 1px 1px #07497672);
+.streetPlan b img {
+  position: absolute;
+  width: 100%;
+  border-radius: inherit;
+}
+.streetPlan .land img {
+  width: 86%;
+  border-radius: 16%;
 }
 .pips {
   display: flex;
@@ -108,7 +162,7 @@
   box-shadow: 0 0 0 1px white;
 }
 .pips i {
-  width: 0.46em;
+  width: 0.4em;
   height: auto;
   aspect-ratio: 1;
 }
@@ -190,9 +244,6 @@
   .routeKey span {
     font-size: 12px;
   }
-  .streetPlan [aria-pressed='true'] b {
-    outline-width: 2px;
-  }
   .atlas .equal {
     gap: 6px;
   }
@@ -234,7 +285,7 @@
     min-height: 42px;
     padding: 4px;
   }
-  .atlas .close {
+  .atlas .panelTitle .close {
     --d: 34px;
   }
   .atlas .pad {
@@ -303,14 +354,14 @@
   }
 }
 .streetPlan .along b {
-  outline: 2px solid #ffe63e;
-  box-shadow: 0 0 6px #ffca2866;
+  outline: min(2px, var(--cell) * .06) solid #ffe63e;
+  box-shadow: 0 0 0 min(3px, var(--cell) * .08) #ffa831;
 }
 .streetPlan .later b {
   outline: 1px dashed #fff1a8;
 }
 .streetPlan button.eligible b {
-  outline: 2px solid #d7fff1;
+  outline: min(2px, var(--cell) * .08) solid #d7fff1;
 }
 .streetPlan button:disabled {
   opacity: 1;
@@ -325,10 +376,9 @@
 }
 .streetPlan button[aria-pressed='true'] b {
   z-index: 1;
-  outline: solid 3px #fff673;
-  filter: brightness(1.16);
+  outline: solid 2px white;
   box-shadow:
-    0 0 0 4px #ff9600,
+    0 0 0 5px #ff7100,
     0 0 12px 5px #ffb658b0;
 }
 .tileHint .btn {
@@ -352,6 +402,7 @@
 .trip small {
   display: block;
   font-size: 13px;
+  line-height: 1.35;
 }
 .routeHint .warning {
   color: #b1461f;
@@ -361,6 +412,40 @@
   padding: 5px 12px;
   min-height: 35px;
   font-size: 13px;
+}
+.trip.lap {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 7px;
+}
+.lap > div {
+  grid-area: 2 / 1 / 3 / -1;
+}
+.lap .tripDistance {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  column-gap: 5px;
+  margin-bottom: 3px;
+}
+.lap .soft[aria-pressed='true'] {
+  color: white;
+  border-color: #1574c9;
+  background: #1683d8;
+}
+.lap .soft[aria-label] {
+  padding-inline: 8px;
+}
+@media (max-width: 550px), (max-height: 550px) {
+  .trip.lap {
+    gap: 4px;
+  }
+  .trip.lap button {
+    min-height: 30px;
+    padding: 3px 5px;
+    white-space: nowrap;
+  }
 }
 .roomMap .planBtn {
   position: absolute;
@@ -387,13 +472,20 @@
     padding: 4px 8px;
   }
   .streetPlan button[aria-pressed='true'] b {
-    outline-width: 2px;
+    outline-width: min(2px, var(--cell) * .09);
     box-shadow:
       0 0 0 3px #ff9600,
       0 0 9px 3px #ffb658a6;
   }
   .atlasAside {
     gap: 4px;
+  }
+  .routeKey span {
+    gap: 2px;
+  }
+  .routeKey i {
+    width: 8px;
+    height: 8px;
   }
   .tileHint .btn {
     font-size: 13px;
@@ -414,26 +506,32 @@
     gap: 4px;
     padding-block: 6px;
   }
-  .openingPlan .atlasBody {
+  .openingPlan .atlasBody,
+  .openingPlan .atlasAside {
     gap: 4px;
   }
   .openingPlan .routeHint {
     display: none;
   }
+  .openingPlan .tileHint p {
+    line-height: 1.3;
+  }
   .openingPlan .tileHint {
+    line-height: 1.25;
     padding-block: 4px;
     min-height: 50px;
   }
   .openingPlan .streetPlan {
-    width: min(100%, max(130px, 100dvh - 275px) * var(--ratio));
+    width: min(100%, max(130px, 100dvh - 308px) * var(--ratio));
   }
 }
 @media (min-aspect-ratio: 1/1) and (max-height: 550px) {
   .openingPlan .atlasBody {
+    min-height: calc(100dvh - 142px);
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
   .openingPlan .streetPlan {
-    width: min(100%, (100dvh - 132px) * var(--ratio));
+    width: min(100%, (100dvh - 142px) * var(--ratio));
   }
 }
 /* 地点名和走法会换行，给右侧或下方的说明留足空间，避免连续点选时地图上下移动。 */
@@ -478,7 +576,7 @@
     grid-template-rows: auto 1fr;
   }
   .islandInfo .streetPlan {
-    width: min(100%, max(130px, 100dvh - 326px) * var(--ratio));
+    width: min(100%, max(130px, 100dvh - 350px) * var(--ratio));
     align-self: start;
   }
   .targetPlan .streetPlan {
@@ -524,6 +622,7 @@
 }
 @media (min-aspect-ratio: 1/1) and (max-width: 479px) {
   .atlas .islandInfo {
+    grid-template-columns: minmax(0, 40fr) minmax(0, 60fr);
     padding-inline: 6px;
     column-gap: 8px;
   }
@@ -548,7 +647,44 @@
   }
 }
 /* 连续滑动时，说明行数会随落点改变。固定地图可用的高度，不让格子在指尖下移动。 */
+@media (min-aspect-ratio: 1/1) and (max-width: 520px) {
+  .trip.lap {
+    gap: 2px;
+  }
+  .trip.lap .soft {
+    min-height: 28px;
+    padding-inline: 3px;
+  }
+  .lap .tripDistance {
+    column-gap: 3px;
+    margin: 0;
+  }
+  .lap .tripDistance b span {
+    display: none;
+  }
+  .lap small {
+    line-height: 1.2;
+    word-spacing: -0.25em;
+  }
+}
 @media (min-aspect-ratio: 1/1) and (max-height: 315px) {
+  .atlas .openingPlan {
+    padding-block: 4px;
+    gap: 2px;
+  }
+  .openingPlan .rule,
+  .openingPlan .tileHint {
+    min-height: 0;
+    padding-block: 2px;
+    line-height: 1.25;
+  }
+  .openingPlan .atlasAside {
+    gap: 2px;
+  }
+  .islandInfo .tileHint .soft {
+    min-height: 30px;
+    padding-block: 4px;
+  }
   .atlas .islandInfo {
     min-height: calc(100dvh - 70px);
     grid-template-rows: auto 1fr auto;
@@ -560,7 +696,7 @@
     padding-block: 3px;
   }
 }
-@media (max-aspect-ratio: 999/1000) and (max-width: 375px) and (max-height: 520px) {
+@media (max-aspect-ratio: 999/1000) and (max-width: 375px) and (max-height: 590px) {
   .atlas .islandInfo {
     padding-block: 4px;
   }
@@ -569,7 +705,7 @@
     row-gap: 0;
   }
 }
-@media (max-height: 315px), (max-width: 375px) and (max-height: 520px) {
+@media (max-height: 315px), (max-width: 375px) and (max-height: 590px) {
   .islandInfo .atlasAside {
     gap: 2px;
   }
@@ -586,15 +722,70 @@
   }
 }
 @media (min-width: 551px) and (min-height: 551px) and (max-height: 925px) {
-  .atlas .islandInfo {
-    padding-block: 8px 12px;
-    gap: 6px;
-  }
-  .islandInfo .atlasBody,
   .islandInfo .atlasAside {
     gap: 6px;
-  }
-  .islandInfo .atlasAside {
     min-height: 145px;
+  }
+}
+
+/* 宽屏把图例、路线和操作放在右边，地图占满左侧。 */
+@media (min-width: 551px) and (min-height: 551px) {
+  .panel.atlas {
+    width: min(1100px, 96vw);
+  }
+  .atlas .pad {
+    display: grid;
+    grid-template-columns: minmax(0, 1.85fr) minmax(270px, 1fr);
+    grid-template-rows: auto 1fr auto;
+    gap: 14px clamp(10px, 1.6vw, 20px);
+    padding: 15px 18px 21px;
+  }
+  .atlasBody {
+    display: contents;
+  }
+  .atlas .streetPlan {
+    width: min(100%, (100dvh - 154px) * var(--ratio));
+    grid-area: 1 / 1 / 4 / 2;
+  }
+  .atlas .rule,
+  .atlasAside,
+  .atlas .equal,
+  .targetPlan > button {
+    grid-column: 2;
+  }
+  .atlasAside {
+    grid-row: 2;
+    align-content: center;
+  }
+  .islandInfo .trip + .routeHint.tip {
+    display: block;
+  }
+}
+@media (min-width: 910px) and (min-height: 690px) {
+  .kindKey {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    padding-block: 8px 14px;
+    margin-bottom: 6px;
+    border-bottom: 2px solid #d3ecfa;
+  }
+  .kindKey span {
+    display: flex;
+    align-items: center;
+    font-size: 14px;
+    gap: 7px;
+  }
+  .kindKey img {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+  }
+  .openingPlan .atlasAside {
+    grid-template-rows: auto auto auto minmax(42px, auto);
+    gap: 14px;
+  }
+  .openingPlan .routeHint {
+    grid-row: 5;
   }
 }

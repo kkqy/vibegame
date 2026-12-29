@@ -638,6 +638,71 @@ dialog::backdrop {
   scrollbar-width: thin;
   padding-top: 11px;
 }
+.streetKey {
+  background: #fff5d3;
+  border-radius: 18px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 10px;
+}
+.streetKey > div {
+  display: flex;
+  align-items: center;
+  grid-row: 1 / 3;
+  background: linear-gradient(#ffce39 16%, #fa5351 16% 84%, #ffce39 84%) center / 80% 68% no-repeat;
+}
+.streetKey > div::before {
+  content: '';
+  order: 1;
+  width: 8px;
+  height: 8px;
+  background: #ffe55c;
+  rotate: 45deg;
+}
+.streetKey img:last-child {
+  order: 2;
+}
+.streetKey p {
+  grid-column: 1 / -1;
+  margin-top: 9px;
+  font-size: 14px;
+  text-align: center;
+}
+.streetKey p b {
+  color: #9e4811;
+}
+.tileKey {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 6px;
+}
+.tileKey > div {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 7px;
+}
+.tileKey img,
+.streetKey img {
+  grid-row: 1 / 3;
+  width: clamp(34px, 10vw, 46px);
+  border-radius: 50%;
+}
+.tileKey > div:first-child img {
+  border-radius: 10px;
+}
+.tileKey small {
+  color: #346893;
+}
+@media (max-width: 360px) {
+  .streetKey p,
+  .streetKey small,
+  .tileKey small {
+    font-size: 12px;
+  }
+}
 @media (max-height: 400px) {
   .guide .tabs {
     margin-top: 7px;
@@ -669,6 +734,29 @@ dialog::backdrop {
 .mapPicker,
 .choices {
   min-width: 0;
+}
+.mapPicker h3 {
+  container-type: inline-size;
+}
+.mapPicker h3 > .mapSize {
+  color: #476a8a;
+  font-size: 13px;
+  white-space: nowrap;
+}
+@container (width < 420px) {
+  .mapPicker h3 > .mapSize > span {
+    display: none;
+  }
+}
+@container (width < 360px) {
+  .mapPicker h3 > svg {
+    display: none;
+  }
+}
+@container (width < 312px) {
+  .mapPicker h3 > .mapSize {
+    display: none;
+  }
 }
 .mapGrid {
   display: grid;
@@ -1199,7 +1287,15 @@ dialog::backdrop {
     font-size: 14px;
   }
 }
-@media (min-width: 480px) and (max-height: 530px) {
+@media (min-width: 610px) and (max-width: 780px) and (orientation: landscape) {
+  .setup.panel.wide {
+    width: 96vw;
+  }
+  .setupContent {
+    grid-template-columns: 1.32fr 1fr;
+  }
+}
+@media (min-width: 440px) and (max-height: 530px) and (orientation: landscape) {
   .setup {
     max-height: calc(100dvh - 24px);
   }
@@ -1294,7 +1390,7 @@ dialog::backdrop {
   }
 }
 
-@media (min-width: 480px) and (max-height: 420px) {
+@media (min-width: 440px) and (max-height: 420px) {
   .setup .choices > h3 {
     display: none;
   }
@@ -1316,7 +1412,7 @@ dialog::backdrop {
     bottom: calc(100% + 7px);
   }
 }
-@media (max-height: 615px) and (orientation: portrait), (min-width: 480px) and (max-height: 420px) {
+@media (max-height: 615px) and (orientation: portrait), (min-width: 440px) and (max-height: 420px) {
   .setup .choices {
     gap: 5px;
   }
@@ -1339,7 +1435,7 @@ dialog::backdrop {
     margin-bottom: 4px;
   }
 }
-@media (min-width: 480px) and (max-height: 440px), (max-width: 780px) and (max-height: 880px) and (orientation: portrait) {
+@media (min-width: 440px) and (max-height: 440px), (max-width: 780px) and (max-height: 880px) and (orientation: portrait) {
   .setup .roomFields {
     display: grid;
     grid-template-columns: 0.88fr 1.12fr;
@@ -1369,7 +1465,7 @@ dialog::backdrop {
     font-size: 14px;
   }
 }
-@media (min-width: 480px) and (max-width: 609px) and (max-height: 530px) {
+@media (min-width: 440px) and (max-width: 609px) and (max-height: 530px) and (orientation: landscape) {
   .setup.panel.wide {
     width: 96vw;
   }
@@ -1398,7 +1494,7 @@ dialog::backdrop {
     font-size: 14px;
   }
 }
-@media (min-width: 480px) and (max-height: 345px) {
+@media (min-width: 440px) and (max-height: 345px) {
   .setup .setupContent {
     padding-block: 6px 5px;
   }
@@ -1425,7 +1521,7 @@ dialog::backdrop {
     font-size: 13px;
   }
 }
-@media (min-width: 480px) and (max-width: 549px) and (max-height: 530px) {
+@media (min-width: 440px) and (max-width: 549px) and (max-height: 530px) and (orientation: landscape) {
   .setup .setupContent {
     padding-inline: 8px;
     gap: 8px;
@@ -1458,7 +1554,7 @@ dialog::backdrop {
     gap: 4px;
   }
 }
-@media (min-width: 480px) and (max-height: 305px), (max-height: 540px) and (orientation: portrait) {
+@media (min-width: 440px) and (max-height: 305px), (max-height: 590px) and (orientation: portrait) {
   .setup .panelTitle {
     min-height: 36px;
     padding-block: 2px;
@@ -1498,8 +1594,24 @@ dialog::backdrop {
     padding-block: 3px;
   }
 }
+@media (min-width: 440px) and (max-width: 479px) and (orientation: landscape) {
+  .setup .mapGrid button,
+  .setup .trait {
+    font-size: 11px;
+  }
+  .setup .mapGrid {
+    column-gap: 3px;
+  }
+  .setup .mapPicker h3 button {
+    padding-inline: 4px;
+  }
+}
+@media (min-width: 440px) and (max-height: 305px) {
+  .setup {
+    max-height: calc(100dvh - max(6px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
+  }
+}
 @media (min-width: 480px) and (max-height: 305px) {
-  .setup,
   .panel.invite {
     max-height: calc(100dvh - max(6px, env(safe-area-inset-top)) - max(8px, env(safe-area-inset-bottom)));
   }

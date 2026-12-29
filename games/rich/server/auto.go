@@ -89,6 +89,12 @@ func (g *game) score(path []int, placingStop bool) int {
 				return value + 100 + gain - cost
 			}
 			value += t.Price * (1 + l.Level)
+			// 待售地本身还没有租金，额外计入买下后能连收的邻居租金。
+			if l.Level == 0 {
+				for _, i := range g.rentRow(end) {
+					value += g.baseRent(i)
+				}
+			}
 		}
 	}
 	return value

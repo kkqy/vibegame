@@ -29,13 +29,29 @@ export function terrain(id: number, fast: boolean) {
       }
       if (inside) centers.push({ x, z })
     }
-  const dry = centers.concat(tiles, plots)
-  const streams = channels(id)
-  function distance(x: number, z: number, points: Point[]) {
-    let d = 4000
-    for (const p of points) d = Math.min(d, (p.x - x) ** 2 + (p.z - z) ** 2)
-    return Math.sqrt(d)
+  // 同一行的顶点共用 z，每列只需保留最近格子的纵向距离平方。
+  function distanceTo(points: Point[]) {
+    const offset = rx + 1 // 道路外侧还可建一列房屋
+    const dz2 = new Float64Array(2 * offset + 1)
+    let row: number
+    return (x: number, z: number) => {
+      if (z !== row) {
+        row = z
+        dz2.fill(Infinity)
+        for (const p of points) {
+          const i = p.x + offset
+          dz2[i] = Math.min(dz2[i], (p.z - z) ** 2)
+        }
+      }
+      let d = 4000
+      for (let i = 0; i < dz2.length; i++) d = Math.min(d, (i - offset - x) ** 2 + dz2[i])
+      return Math.sqrt(d)
+    }
   }
+  const dryDistance = distanceTo(centers.concat(tiles, plots))
+  const plotDistance = distanceTo(plots)
+  const roadDistance = distanceTo(tiles)
+  const streams = channels(id)
   function water(x: number, z: number) {
     let river = 9
     const px = x + rx,
@@ -57,9 +73,9 @@ export function terrain(id: number, fast: boolean) {
       0.103 * Math.sin(x * 2.45 + z * 4.1) +
       0.154 * Math.cos(x * 1.74 - z * 2.18) +
       0.07 * Math.sin(4 * x + z)
-    const land = 1.31 + noise - distance(x, z, dry)
+    const land = 1.31 + noise - dryDistance(x, z)
     const channel = water(x, z) + noise * 0.31
-    return Math.max(Math.min(channel, land), 0.823 - distance(x, z, plots))
+    return Math.max(Math.min(channel, land), 0.823 - plotDistance(x, z))
   }
   // 按离岸距离塑造浅滩、沙岸与圆钝的草坡，岛内用顶点色表现沙地与草地过渡。
   const turf = new T.Color(map.land),
@@ -100,7 +116,7 @@ export function terrain(id: number, fast: boolean) {
         color.copy(beach).lerp(turf, clamp((d - 0.268) * 9 + hill * 0.37))
       } else {
         const plaza = clamp(1 - (Math.hypot(x - x0, z - z0) - size) * 1.5 - f * 0.56)
-        const margin = Math.min(distance(x, z, tiles), distance(x, z, plots))
+        const margin = Math.min(roadDistance(x, z), plotDistance(x, z))
         y += 0.115 * hill * clamp((margin - 0.55) * 1.9) * (1 - plaza) * clamp((d - 0.376) * 4)
         color.copy(turf).lerp(shade, f)
         if (id === 0 || id === 1 || id === 6) color.lerp(beach, plaza)

@@ -54,6 +54,10 @@ func (l *Lobby) restore() error {
 			return err
 		}
 		g := data.Game
+		// 连排地皮重排过格号，只恢复当前版本的房间。
+		if g.BoardVersion != catalog.BoardVersion {
+			continue
+		}
 		g.board = catalog.Boards[g.Map]
 		// 旧存档的领牌记录只有本人文案，恢复时补上公开摘要。
 		for i, e := range g.Events {

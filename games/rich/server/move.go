@@ -143,7 +143,7 @@ func (g *game) settle() {
 		} else if p.Shields > 0 {
 			p.Shields--
 			p.Report.Shielded++
-			g.note("shield", "%s · %s 用护盾免付租金 %d", t.Name, p.Name, g.rent(p.Pos))
+			g.note("shield", "%s · %s 用护盾免付租金 %d", g.rentPlace(p.Pos), p.Name, g.rent(p.Pos))
 		} else {
 			g.pay(g.rent(p.Pos), l.Owner)
 		}

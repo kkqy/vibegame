@@ -9,6 +9,7 @@ import (
 	"github.com/kkqy/vibegame/internal/account"
 	"github.com/kkqy/vibegame/internal/platform"
 	"github.com/kkqy/vibegame/internal/realtime"
+	"github.com/kkqy/vibegame/internal/saves"
 	"github.com/kkqy/vibegame/internal/testdb"
 )
 
@@ -180,6 +181,28 @@ func TestPauseAndRestore(t *testing.T) {
 	send(b, back)
 	send(a, request{Op: "save"})
 	send(b, request{Op: "resume"})
+	send(a, back)
+	// 选择灯塔栈桥后在移动途中重启，读档时仍应在同一条支路上购地。
+	send(a, request{Op: "play", Seq: r.Game.Seq, Action: &action{Type: "card", Index: 0, Target: 5}})
+	l.Tick(r.due)
+	if r.Game.Phase != "fork" || r.Game.current().Pos != 4 || r.Game.Remaining != 1 {
+		t.Fatal("应在第一个路口留下最后一步")
+	}
+	pier := r.Game.board[4].Next[1]
+	send(a, request{Op: "play", Seq: r.Game.Seq, Action: &action{Type: "fork", Index: 1}})
+	l = openLobby(t, store)
+	r = l.rooms[code.String()]
+	send(a, back)
+	send(b, back)
+	send(a, request{Op: "resume"})
+	l.Tick(r.due)
+	if r.Game.Phase != "land" || r.Game.current().Pos != pier {
+		t.Fatal("读档后未能落在灯塔栈桥首格")
+	}
+	send(a, request{Op: "play", Seq: r.Game.Seq, Action: &action{Type: "buy"}})
+	if r.Game.Lots[pier] != (lot{Owner: 0, Level: 1}) {
+		t.Fatal("支路地皮未归购买者所有")
+	}
 	r.Game.Round, r.Game.Turn, r.Game.Phase = r.Game.Limit, 1, "next"
 	l.Tick(r.due)
 	l = openLobby(t, store)
@@ -190,6 +213,37 @@ func TestPauseAndRestore(t *testing.T) {
 		if v, err := l.history(c.ID); err != nil || v.Games != 1 {
 			t.Fatalf("原玩家战绩不符 %+v %v", v, err)
 		}
+	}
+}
+
+func TestRestoreSkipsOldBoards(t *testing.T) {
+	store := testdb.Open(t)
+	a, b := players(t, store)
+	l := openLobby(t, store)
+	if err := l.saveResults("123456", []Result{{UID: a.ID, Place: 1, Total: 2, Wealth: 4200}}); err != nil {
+		t.Fatal(err)
+	}
+	seats := []seat{{ID: a.ID}, {ID: b.ID}}
+	for _, code := range []string{"111111", "222222"} {
+		g := newGame(0, 24, seats, 0, nil)
+		if code == "111111" {
+			g.BoardVersion = 0 // 旧地图没有版本号，格数即便相同，地皮也已换位。
+		}
+		r := &room{summary: summary{ID: code}, Game: g, Members: []*member{{seat: seats[0]}, {seat: seats[1]}}}
+		if err := l.save(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l = openLobby(t, store)
+	_, listed := l.roomLists()
+	if len(l.rooms) != 1 || len(listed[a.ID]) != 1 || listed[a.ID][0].ID != "222222" {
+		t.Fatal("重启后应只列出使用新地图的房间")
+	}
+	if snapshots, err := saves.Load(store.DB(), "rich"); err != nil || len(snapshots) != 2 {
+		t.Fatalf("跳过旧房间时不应删除存档，读到 %d 份：%v", len(snapshots), err)
+	}
+	if record, err := l.history(a.ID); err != nil || record.Wins != 1 || len(record.Recent) != 1 || record.Recent[0].Wealth != 4200 {
+		t.Fatalf("扩图后应保留原战绩，得到 %+v %v", record, err)
 	}
 }
 

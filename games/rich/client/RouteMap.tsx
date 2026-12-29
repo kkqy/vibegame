@@ -1,52 +1,58 @@
-import { useState, type CSSProperties, type PointerEvent } from 'react'
-import { Home } from 'lucide-react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { ChevronLeft, ChevronRight, MapPinned, ZoomIn, ZoomOut } from 'lucide-react'
 import { boards, colors, districts, maps, cards, type Card } from '../shared/world.ts'
-import { landPrice, rent, type Game } from '../shared/game.ts'
-import { cardEffect, landing, landmarkHint, rewardHint, trapLanding } from './forecast.ts'
+import { landPrice, rent, rentRow, type Game } from '../shared/game.ts'
+import { cardEffect, landing, landmarkHint, rentLabel, rewardHint, trapLanding } from './forecast.ts'
 import { channels, landmarks } from './geography.ts'
 import { arrivalRoute, followsRoute, itineraries, lapRoutes, placementRoutes, portalArrival, routeLimit } from './itinerary.ts'
+import { tileStyles } from './tileStyle.ts'
+import { symbolURL } from './road.ts'
 import './route.css'
 
-const icons = {
-  mine: '雷',
-  stop: '停',
-  start: '起',
-  land: <Home aria-hidden />,
-  gift: '卡',
-  event: '?',
-  gold: '★',
-  shop: '店',
-  tax: '修',
-  portal: '跃',
-  visit: '♥',
-  fork: '岔',
+// 两张图共用棋格中心坐标。翻路线、切回合时只更新路径和玩家，岛岸与水道保持不变。
+const charts = boards.map((tiles, map) => {
+  const width = Math.max(...tiles.map((t) => t.x)) * 2 + 1
+  const height = Math.max(...tiles.map((t) => t.z)) * 2 + 1
+  const points = tiles.map((t) => [t.x + width / 2, t.z + height / 2])
+  const coast = points.filter((_, i) => !tiles[i].lane).join(' ')
+  const streams = channels(map).map((line) => line.map(([x, z]) => [x + 0.5, z + 0.5]).join(' '))
+  const streets = tiles.flatMap((t, i) => t.next.map((j) => 'M' + points[i] + 'L' + points[j])).join('')
+  const forks = points.filter((_, i) => tiles[i].kind === 'fork')
+  return { width, height, coast, streams, streets, points, forks }
+})
+
+export function MiniMap({ game: g, marked, open }: { game: Game; marked: number[]; open: () => void }) {
+  const { width, height, coast, streams, streets, points, forks } = charts[g.map]
+  const here = g.players[g.turn].pos
+  const name = boards[g.map][here].name
+  const [x, y] = points[here]
+  const line = g.phase === 'move' ? [here, ...g.path] : marked
+  return (
+    <button className="miniMap" onClick={open} aria-label={'查看路线图，当前在' + name}>
+      <svg aria-hidden viewBox={[-1.5, -1.5, width + 3, height + 3].join(' ')} strokeLinejoin="round">
+        <polygon points={coast} fill={maps[g.map].land} stroke={maps[g.map].rim} strokeWidth="2.1" />
+        {streams.map((stream, i) => (
+          <polyline key={i} points={stream} fill="none" stroke="#1680ac" strokeWidth="1.2" strokeLinecap="round" />
+        ))}
+        <path d={streets} stroke="#225282" strokeWidth=".76" />
+        <path d={streets} stroke="white" strokeWidth=".44" />
+        {forks.map(([left, top], i) => (
+          <circle key={i} cx={left} cy={top} r=".45" fill="#114572" stroke="white" strokeWidth=".17" />
+        ))}
+        {line.length > 1 && (
+          <polyline points={line.map((i) => points[i]).join(' ')} fill="none" stroke="#ffcf18" strokeWidth=".55" />
+        )}
+        {g.players.map(({ pos, out }, i) => !out && pos !== here && (
+          <circle key={i} cx={points[pos][0]} cy={points[pos][1]} r=".71" fill={colors[i]} stroke="white" strokeWidth=".23" />
+        ))}
+        <circle cx={x} cy={y} r="1.31" fill="#ffdb35" />
+        <circle cx={x} cy={y} r=".85" fill={colors[g.turn]} stroke="white" strokeWidth=".3" />
+      </svg>
+      <span><MapPinned size={15} /> {name} <ChevronRight size={15} /></span>
+    </button>
+  )
 }
-const tones = {
-  mine: '#c32c41',
-  stop: '#a45308',
-  start: '#ec6342',
-  land: '#e4f1ff',
-  gift: '#f15995',
-  event: '#845ee2',
-  gold: '#f4ab22',
-  shop: '#11ae7c',
-  tax: '#517a9e',
-  portal: '#6a4ef0',
-  visit: '#f1486d',
-  fork: '#13468c',
-}
-const hints = {
-  start: '顺行经过领取金币和卡片',
-  land: '',
-  gift: '抽取道具卡',
-  event: '随机触发好事或坏事',
-  gold: '挖掘宝藏',
-  shop: '购买卡片',
-  tax: '维修费用 250 金币',
-  portal: '跃迁到起点旁的地皮',
-  visit: '两份礼物任选一份',
-  fork: '',
-}
+
 type Aim = { card: Card; sites: number[]; confirm: (target: number, steps: number[]) => void }
 type Props = {
   map: number
@@ -99,13 +105,8 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
   const end = plan.steps[distance]
   const info = tiles[selected]
   const home = g?.lots[selected]
-  const width = Math.max(...tiles.map((t) => t.x)) * 2 + 1,
-    height = Math.max(...tiles.map((t) => t.z)) * 2 + 1
+  const { width, height, coast, streams } = charts[map]
   const [mx, mz, size] = landmarks[map]
-  const coast = tiles
-    .filter((t) => !t.lane)
-    .map((t) => [t.x + width / 2, t.z + height / 2].join(','))
-    .join(' ')
   const owner = home?.owner ?? -1
   // 放置道具可以越过障碍。只在规划行走路线时标出会停下的位置。
   const reach = g && !aim ? routeLimit(g, plan.steps, seat) : distance
@@ -122,7 +123,7 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
   const entry = plan.steps[reach]
   const jump = arrival !== undefined && arrival !== entry ? arrival
     : info.kind === 'portal' && reach === distance && !moving && !aim ? 1 : undefined
-  let hint = '点按或滑动选格，点「起」看一圈的走法。'
+  let hint = '点按或滑动选格，点方格旗看绕岛路线。'
   if (steer) hint = matching === index && routes.length > 1
     ? '沿用已标记的走法，点「换路线」可改道。'
     : '可滑动选格。确认后有金色箭头引路，岔路口能改道。'
@@ -132,16 +133,18 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
   else if (blocked)
     hint = '第 ' + reach + ' 步停在' + tiles[plan.steps[reach]].name + (blocked === 'mine' ? ' · 地雷 −400' : ' · 路障')
   else if (moving && distance) hint = '这里只是路过，还要走 ' + (g.remaining - distance) + ' 步。'
+  else if (lap) hint = ''
   else if (g && from === 0 && !reverse && target === undefined)
-    hint = '点「起」看一圈的走法。圆点是玩家，数字是房产等级。'
+    hint = '点方格旗看绕岛路线。圆点是玩家，金星是房产等级。'
   else if (g)
     hint = distance && mark
       ? '开启引导后，沿金色箭头前进。改道后会重新规划。'
-      : '点按或滑动选格。圆点代表玩家，数字是房产等级。'
+      : '点按或滑动选格。圆点代表玩家，金星是房产等级。'
   const handReward = info.kind === 'gift' || info.kind === 'shop' || info.kind === 'start'
-  let desc = g
-    ? (!(placing && handReward) && landmarkHint(g, seat, selected)) || hints[info.kind]
-    : rewardHint(map, hero, info.kind) || hints[info.kind]
+  const reward = g
+    ? !(placing && handReward) && landmarkHint(g, seat, selected)
+    : rewardHint(map, hero, info.kind)
+  let desc = reward || tileStyles[info.kind].hint
   if (!g && info.kind === 'portal')
     desc = `到${tiles[1].name} · 售价 ${landPrice(map, 1, hero)}，照常算租金`
   if (passing && info.kind === 'portal') desc = '停在这里才会跃迁。'
@@ -149,10 +152,15 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
     desc = reverse ? info.entries.join(' / ') || '倒退到这里无需选路' : info.exits.join(' / ')
   if (info.kind === 'land') {
     const price = landPrice(map, selected, hero)
-    desc =
-      owner < 0
-        ? (!g && hero === 1 ? '桃桃折后价 ' : '售价 ') + price + ' 金币'
-        : g!.players[owner].name + ' · ' + home!.level + ' 级 · 租金 ' + rent(g!, selected)
+    if (owner < 0) {
+      desc = (!g && hero === 1 ? '桃桃折后价 ' : '售价 ') + price + ' 金币'
+      const count = g && rentRow(g, selected, seat).length
+      if (g && count && count > 1)
+        desc += ' · 买后 ' + count + ' 栋共收 ' + rent(g, selected, 1, seat)
+      else if (info.row.length > 1) desc += ' · 可连 ' + info.row.length + ' 栋'
+    } else {
+      desc = g!.players[owner].name + ' · ' + home!.level + ' 级 · ' + rentLabel(g!, selected) + ' ' + rent(g!, selected)
+    }
   }
   if (aim?.card === 'build' || aim?.card === 'break')
     desc = g!.players[owner].name + ' · ' + cardEffect(g!, selected, aim.card)
@@ -161,18 +169,44 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
     select(i)
     choose(null)
   }
+  const [zoomed, zoom] = useState(false)
+  const view = useRef<HTMLDivElement>(null)
+  const pan = useRef<{ x: number; y: number } | null>(null)
+  // 放大和横竖屏切换时对准选中格。连续滑选时，地图保持原位。
+  useLayoutEffect(() => {
+    if (!zoomed) return
+    const frame = view.current!
+    const observer = new ResizeObserver(() => {
+      const cell = frame.querySelector<HTMLButtonElement>('[aria-pressed=true]')!
+      frame.scrollLeft = cell.offsetLeft + (cell.offsetWidth - frame.clientWidth) / 2
+      frame.scrollTop = cell.offsetTop + (cell.offsetHeight - frame.clientHeight) / 2
+    })
+    observer.observe(frame)
+    return () => observer.disconnect()
+  }, [zoomed])
   function slide(e: PointerEvent<HTMLDivElement>) {
-    if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+    const frame = e.currentTarget
+    if (!frame.hasPointerCapture(e.pointerId)) return
+    if (pan.current) {
+      frame.scrollLeft = pan.current.x - e.clientX
+      frame.scrollTop = pan.current.y - e.clientY
+      return
+    }
     const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLButtonElement>('button[data-site]:enabled')
     if (cell) pick(Number(cell.dataset.site))
   }
   return (
     <div className="atlasBody">
       <div
-        className="streetPlan"
+        ref={view}
+        className={'streetPlan' + (zoomed ? ' zoomed' : '')}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return
-          e.currentTarget.setPointerCapture(e.pointerId)
+          const frame = e.currentTarget
+          frame.setPointerCapture(e.pointerId)
+          pan.current = zoomed && !(e.target as Element).closest('button:enabled')
+            ? { x: frame.scrollLeft + e.clientX, y: frame.scrollTop + e.clientY }
+            : null
           slide(e)
         }}
         onPointerMove={slide}
@@ -180,145 +214,174 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
           {
             '--water': maps[map].sea,
             '--ratio': width / height,
-            aspectRatio: width / height,
-            gridTemplateColumns: 'repeat(' + width + ',1fr)',
-            gridTemplateRows: 'repeat(' + height + ',1fr)',
+            '--cols': width,
+            '--rows': height,
           } as CSSProperties
         }
       >
-        <svg viewBox={'0 0 ' + width + ' ' + height} aria-hidden>
-          <polygon
-            points={coast}
-            stroke="#c4f4ed"
-            strokeWidth="1.12"
-            strokeLinejoin="round"
-            fill="none"
-            opacity=".32"
-          />
-          <polygon
-            points={coast}
-            stroke={maps[map].land}
-            strokeWidth=".89"
-            strokeLinejoin="round"
-            fill={maps[map].land}
-            opacity=".8"
-          />
-          {channels(map).map((stream, i) => (
-            <polyline
-              key={i}
-              points={stream.map(([x, z]) => [x + 0.5, z + 0.5].join(',')).join(' ')}
-              stroke={map === 4 ? '#24b9c8' : maps[map].sea}
-              strokeWidth=".72"
-              strokeLinecap="round"
+        <div className="atlasGrid">
+          <svg viewBox={'0 0 ' + width + ' ' + height} aria-hidden>
+            <polygon
+              points={coast}
+              stroke="#c4f4ed"
+              strokeWidth="1.12"
               strokeLinejoin="round"
               fill="none"
+              opacity=".32"
             />
-          ))}
-          {tiles.map((t, i) => (
-            <g key={i} transform={'translate(' + (t.x + width / 2) + ' ' + (t.z + height / 2) + ')'}>
-              {(reverse ? t.back : t.next).map((n, j) => {
-                const q = tiles[n],
-                  dx = q.x - t.x,
-                  dz = q.z - t.z
-                const step = plan.steps.findIndex((tile, k) => tile === i && plan.steps[k + 1] === n)
-                const chosen = step >= 0
-                const later = chosen && step >= reach
-                return (
-                  <g key={j} transform={'rotate(' + (Math.atan2(dz, dx) * 180) / Math.PI + ')'}>
-                    <path
-                      d="M0 0H1"
-                      stroke={later ? '#fff1a8' : chosen ? '#ffe34a' : '#f3fbff'}
-                      strokeDasharray={later ? '.15 .12' : undefined}
-                      strokeWidth={chosen && !later ? 0.39 : 0.26}
-                    />
-                    <path
-                      d="M.428 -.117 L.563 0 L.428 .117"
-                      fill="none"
-                      stroke="#195183"
-                      strokeWidth=".078"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-                )
-              })}
-            </g>
-          ))}
-        </svg>
-        <span
-          className="atlasLandmark"
-          aria-hidden
-          style={{
-            left: ((mx + 0.5) * 100) / width + '%',
-            top: ((mz + 0.5) * 100) / height + '%',
-            width: (size * 415) / width + '%',
-            backgroundPosition: (map % 2) * 100 + '% ' + (Math.floor(map / 2) * 100) / 3 + '%',
-          }}
-        />
-        {jump !== undefined && (
-          <svg viewBox={'0 0 ' + width + ' ' + height} aria-hidden>
-            {/* 弧线穿过星环港湾两条支路的空隙，不覆盖房屋和格子。 */}
-            <path
-              d={`M${tiles[entry].x + width / 2} ${tiles[entry].z + height / 2}
-                 C7.4 1.75 -1 .25 ${tiles[jump].x + width / 2} ${tiles[jump].z + height / 2}`}
-              stroke="#cafbff"
-              strokeWidth=".1"
-              strokeLinecap="round"
-              strokeDasharray=".11 .21"
-              fill="none"
+            <polygon
+              points={coast}
+              stroke={maps[map].land}
+              strokeWidth=".89"
+              strokeLinejoin="round"
+              fill={maps[map].land}
+              opacity=".8"
             />
+            {streams.map((stream, i) => (
+              <polyline
+                key={i}
+                points={stream}
+                stroke={map === 4 ? '#24b9c8' : maps[map].sea}
+                strokeWidth=".72"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                fill="none"
+              />
+            ))}
+            {tiles.map((t, i) => (
+              <g key={i} transform={'translate(' + (t.x + width / 2) + ' ' + (t.z + height / 2) + ')'}>
+                {(reverse ? t.back : t.next).map((n, j) => {
+                  const q = tiles[n],
+                    dx = q.x - t.x,
+                    dz = q.z - t.z
+                  const step = plan.steps.findIndex((tile, k) => tile === i && plan.steps[k + 1] === n)
+                  const chosen = step >= 0
+                  const later = chosen && step >= reach
+                  const junction = t.next.length > 1 || t.back.length > 1
+                  const sameStreet = t.row.includes(n)
+                  const owner = g?.lots[i].owner
+                  const joined = sameStreet && owner !== undefined && owner >= 0 && g!.lots[n].owner === owner
+                  const arrow = !sameStreet && (zoomed || junction || (chosen ? step % 3 === 0 : i % 5 === 0))
+                  return (
+                    <g key={j} transform={'rotate(' + (Math.atan2(dz, dx) * 180) / Math.PI + ')'}>
+                      {sameStreet && (
+                        <path d="M0 0H1" stroke={joined ? '#ffdd41' : districts[t.zone]} strokeWidth=".77" />
+                      )}
+                      <path
+                        d="M0 0H1"
+                        stroke={later ? '#fff1a8' : chosen ? '#ffd52c' : joined ? colors[owner] : '#f3fbff'}
+                        strokeDasharray={later ? '.15 .12' : undefined}
+                        strokeWidth={(chosen && !later) || joined ? 0.56 : 0.32}
+                      />
+                      {arrow && (
+                        <path
+                          d="M.436 -.117 L.55 0 L.436 .117"
+                          fill="none"
+                          stroke={chosen ? '#763601' : '#276391'}
+                          strokeWidth={chosen ? 0.094 : 0.07}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+                    </g>
+                  )
+                })}
+              </g>
+            ))}
           </svg>
-        )}
-        {tiles.map((t, i) => {
-          const l = g?.lots[i]
-          const color = l?.level ? colors[l.owner] : t.kind === 'land' ? districts[t.zone] : tones[t.kind]
-          const x = t.x + (width + 1) / 2,
-            y = t.z + (height + 1) / 2
-          const here = g?.players.filter((p) => !p.out && p.pos === i) ?? []
-          const step = plan.steps.indexOf(i)
-          const trap = g?.traps[i]
-          const eligible = aim && (aim.sites.includes(i) || gate?.exit === i)
-          return (
-            <button
-              type="button"
-              key={i}
-              data-site={i}
-              data-warp={jump === i ? 'exit' : undefined}
-              aria-pressed={selected === i}
-              aria-label={t.name + '，第 ' + (i + 1) + ' 格' + (trap ? '，' + cards[trap].name : '')}
-              className={distance && step >= 0 ? (step <= reach ? 'along' : 'later') : eligible ? 'eligible' : ''}
-              disabled={aim && !eligible}
-              style={{ gridColumn: x, gridRow: y }}
-              onClick={(e) => {
-                // 触屏松手后浏览器可能又点击起始格。只在键盘等直接激活按钮时补选。
-                if (e.detail === 0) pick(i)
-              }}
-            >
-              <b
-                className={t.kind === 'land' ? 'land' : undefined}
-                style={{ background: trap ? tones[trap] : color }}
+          <span
+            className="atlasLandmark"
+            aria-hidden
+            style={{
+              left: ((mx + 0.5) * 100) / width + '%',
+              top: ((mz + 0.5) * 100) / height + '%',
+              width: (size * 415) / width + '%',
+              backgroundPosition: (map % 2) * 100 + '% ' + (Math.floor(map / 2) * 100) / 3 + '%',
+            }}
+          />
+          {jump !== undefined && (
+            <svg viewBox={'0 0 ' + width + ' ' + height} aria-hidden>
+              {/* 控制点相对入口，岛屿扩大后弧线仍穿过支路之间的空隙。 */}
+              <path
+                d={`M${tiles[entry].x + width / 2} ${tiles[entry].z + height / 2}
+                   c-2.1 -.75 -10.5 -2.25 ${tiles[jump].x - tiles[entry].x} ${tiles[jump].z - tiles[entry].z}`}
+                stroke="#cafbff"
+                strokeWidth=".1"
+                strokeLinecap="round"
+                strokeDasharray=".11 .21"
+                fill="none"
+              />
+            </svg>
+          )}
+          {tiles.map((t, i) => {
+            const l = g?.lots[i]
+            const color = l?.level ? colors[l.owner] : districts[t.zone]
+            const x = t.x + (width + 1) / 2,
+              y = t.z + (height + 1) / 2
+            const here = g?.players.filter((p) => !p.out && p.pos === i) ?? []
+            const step = plan.steps.indexOf(i)
+            const trap = g?.traps[i]
+            const eligible = aim && (aim.sites.includes(i) || gate?.exit === i)
+            return (
+              <button
+                type="button"
+                key={i}
+                data-site={i}
+                data-warp={jump === i ? 'exit' : undefined}
+                aria-pressed={selected === i}
+                title={t.name}
+                aria-label={t.name + '，第 ' + (i + 1) + ' 格' + (trap ? '，' + cards[trap].name : '')}
+                className={distance && step >= 0 ? (step <= reach ? 'along' : 'later') : eligible ? 'eligible' : ''}
+                disabled={aim && !eligible}
+                style={{ gridColumn: x, gridRow: y }}
+                onClick={(e) => {
+                  // 触屏松手后浏览器可能又点击起始格。只在键盘等直接激活按钮时补选。
+                  if (e.detail === 0) pick(i)
+                }}
               >
-                {trap ? icons[trap] : l?.level || icons[t.kind]}
-              </b>
-              {here.length > 0 && (
-                <span className="pips">
-                  {here.map((p) => (
-                    <i key={p.id} style={{ background: colors[g!.players.indexOf(p)] }} />
-                  ))}
-                </span>
-              )}
-            </button>
-          )
-        })}
+                <b
+                  className={!trap && t.plot ? 'land' : undefined}
+                  style={!trap && t.plot ? { background: color } : undefined}
+                >
+                  <img alt="" draggable={false} src={trap ? symbolURL(trap) : symbolURL(t.kind, l?.owner, l?.level)} />
+                </b>
+                {here.length > 0 && (
+                  <span className="pips">
+                    {here.map((p) => (
+                      <i key={p.id} style={{ background: colors[g!.players.indexOf(p)] }} />
+                    ))}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
       </div>
       <div className="atlasAside">
+        <div className="kindKey">
+          {Array.from(new Set(tiles.map((t) => t.kind)), (kind) => (
+            <span key={kind}>
+              <img alt="" src={symbolURL(kind)} />
+              {tileStyles[kind].label}
+            </span>
+          ))}
+        </div>
         <div className="routeKey">
-          {maps[map].streets.map((name, z) => (
+          {zoomed ? <span>拖动空白处平移</span> : maps[map].streets.map((name, z) => (
             <span key={name}>
               <i style={{ background: districts[z] }} />
               {name}
             </span>
           ))}
+          <button
+            type="button"
+            className="mapScale"
+            onClick={() => zoom(!zoomed)}
+            aria-label={zoomed ? '查看全岛' : '放大地图'}
+          >
+            {zoomed ? <ZoomOut size={17} /> : <ZoomIn size={17} />}
+            {zoomed ? '全岛' : '放大'}
+          </button>
         </div>
         <div className="tileHint">
           <div>
@@ -367,12 +430,41 @@ export function RouteMap({ map, hero: selectedHero, game: g, seat = 0, inspect, 
           )}
         </div>
         {distance > 0 && (
-          <div className="trip">
+          <div className={lap ? 'trip lap' : 'trip'}>
+            {lap && (
+              <>
+                <button className="soft" type="button" aria-pressed={index === 0} onClick={() => choose(0)}>
+                  最短
+                </button>
+                <button
+                  className="soft" type="button"
+                  aria-pressed={index === routes.length - 1}
+                  onClick={() => choose(routes.length - 1)}
+                >
+                  最长
+                </button>
+                <button
+                  className="soft" type="button"
+                  aria-label="上一条路线"
+                  onClick={() => choose((index + routes.length - 1) % routes.length)}
+                >
+                  <ChevronLeft size={16} />
+                </button>
+              </>
+            )}
             <div>
-              <b>
-                {lap ? '绕岛一圈' : g ? '距目标' : '从起点'} {distance} 步
-                {moving && ' · ' + (reverse ? '倒退剩' : '还剩') + g.remaining + '步'}
-              </b>
+              <div className="tripDistance">
+                <b>
+                  {lap ? <span>绕岛一圈</span> : g ? '距目标' : '从起点'} {distance} 步
+                  {moving && ' · ' + (reverse ? '倒退剩' : '还剩') + g.remaining + '步'}
+                </b>
+                {lap && (
+                  <span>
+                    沿途 {plan.steps.filter((i) => tiles[i].kind === 'land').length} 块地皮
+                    {' · '}{plan.steps.filter((i) => tiles[i].kind === 'gold').length} 个宝藏格
+                  </span>
+                )}
+              </div>
               <small>{plan.turns.join(' → ') || '沿路直行'}</small>
             </div>
             {routes.length > 1 && (

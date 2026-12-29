@@ -1,4 +1,4 @@
-import { boards, cards, deck, heroes, maps, type Card, type Tile } from './world.ts'
+import { boards, boardVersion, cards, deck, heroes, maps, type Card, type Tile } from './world.ts'
 import { encounters, giftsFor, shareCount, shareLimit } from './encounters.ts'
 
 export type Seat = { id: number; name: string; hero: number }
@@ -31,6 +31,7 @@ export type Player = Seat & {
 type Lot = { owner: number; level: number }
 export type Game = {
   seed?: number
+  boardVersion: number
   map: number
   limit: number
   round: number
@@ -88,6 +89,7 @@ export function bots(seats: Seat[], count: number) {
 }
 export function createGame(map: number, limit: number, seats: Seat[], difficulty = 1): Game {
   return {
+    boardVersion,
     map,
     limit,
     seed: Math.floor(Math.random() * 4294967296),
@@ -209,20 +211,30 @@ export function ranking(g: Game) {
         a - b,
     )
 }
-// 待售地皮按购买后的归属计算，让预览和买入后的实际租金一致。
-export function bonus(g: Game, i: number, buyer = g.turn) {
-  const tiles = boards[g.map],
-    owner = g.lots[i].owner < 0 ? buyer : g.lots[i].owner
-  const others = tiles.filter(
-    (v, j) => j !== i && v.zone === tiles[i].zone && g.lots[j].owner === owner,
-  ).length
-  return others >= 2 ? 50 : others === 1 ? 20 : 0
+// 只把待售的目标地按买入后试算。两侧遇到空地或别人的房屋就断开。
+export function rentRow(g: Game, i: number, buyer = g.turn) {
+  const row = boards[g.map][i].row
+  if (row.length < 2) return row
+  const owner = g.lots[i].owner < 0 ? buyer : g.lots[i].owner
+  let start = row.indexOf(i),
+    end = start + 1
+  while (start > 0 && g.lots[row[start - 1]].owner === owner) start--
+  while (end < row.length && g.lots[row[end]].owner === owner) end++
+  return row.slice(start, end)
+}
+export function baseRent(map: number, i: number, level: number) {
+  return Math.round(boards[map][i].price * [0, 0.55, 1, 1.65, 2.5][level] * (map === 5 ? 1.3 : 1))
 }
 export function rent(g: Game, i: number, level = g.lots[i].level, buyer = g.turn) {
-  const factor = 1 + bonus(g, i, buyer) / 100
-  return Math.round(
-    boards[g.map][i].price * [0, 0.55, 1, 1.65, 2.5][level] * factor * (g.map === 5 ? 1.3 : 1),
+  if (!level) return 0
+  return rentRow(g, i, buyer).reduce(
+    (total, j) => total + baseRent(g.map, j, j === i ? level : g.lots[j].level),
+    0,
   )
+}
+export function rentPlace(g: Game, i: number) {
+  const count = rentRow(g, i).length
+  return boards[g.map][i].name + (count > 1 ? `（${count} 栋连排）` : '')
 }
 function draw(g: Game, n = 1) {
   const p = g.players[g.turn]
@@ -263,7 +275,7 @@ export function pay(g: Game, sum: number, to?: Player) {
     to.cash += paid
     p.report.paid += paid
     to.report.collected += paid
-    const place = boards[g.map][p.pos].name
+    const place = rentPlace(g, p.pos)
     const due = paid < sum ? '（应付 ' + sum + '）' : ''
     note(g, `${place} · ${p.name} 向 ${to.name} 支付租金 ${paid}${due}`, 'pay', g.players.indexOf(to))
   } else note(g, p.name + ' 支出 ' + paid, 'pay')
@@ -408,7 +420,7 @@ function settle(g: Game) {
       } else if (p.shields) {
         p.shields--
         p.report.shielded++
-        note(g, `${t.name} · ${p.name} 用护盾免付租金 ${rent(g, p.pos)}`, 'shield')
+        note(g, `${rentPlace(g, p.pos)} · ${p.name} 用护盾免付租金 ${rent(g, p.pos)}`, 'shield')
       } else pay(g, rent(g, p.pos), g.players[lot.owner])
       break
     case 'shop':
@@ -745,7 +757,9 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
       const gain = rent(g, i, l.level + 1) - rent(g, i, l.level)
       return value + upside + gain * Math.min(1.6, left * 0.047 * (g.players.length - 1))
     }
-    return value + t.price * (1 + l.level)
+    // 标准档买地时也看新房能连收的邻居租金。
+    const extra = !relaxed && !l.level ? rent(g, i, 1) - baseRent(g.map, i, 1) : 0
+    return value + t.price * (1 + l.level) + extra
   }
   if (g.phase === 'fork') {
     if (relaxed && random(g) < 0.7) return { type: 'fork', index: pick([0, 1], g) }
@@ -874,9 +888,11 @@ export function autoAction(g: Game, difficulty = g.difficulty): Action {
       }
       if (expert && (key === 'build' || key === 'break')) {
         const change = key === 'build' ? 1 : -1
-        const gains = opts.map(
-          (i) => Math.abs(rent(g, i, g.lots[i].level + change) - rent(g, i)) + 0.6 * boards[g.map][i].price,
-        )
+        const gains = opts.map((i) => {
+          const level = g.lots[i].level
+          const gain = Math.abs(baseRent(g.map, i, level + change) - baseRent(g.map, i, level))
+          return gain * rentRow(g, i).length + 0.6 * board[i].price
+        })
         return { type: 'card', index, target: opts[gains.indexOf(Math.max(...gains))] }
       }
       if (expert && key === 'stop') {

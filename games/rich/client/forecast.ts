@@ -1,6 +1,6 @@
 import { boards, type Card, type Tile } from '../shared/world.ts'
 import { encounters, giftsFor, shareCount } from '../shared/encounters.ts'
-import { assets, cost, dividends, lapReward, paths, pay, priceText, rent, resale, stormCost, type Game } from '../shared/game.ts'
+import { assets, cost, dividends, lapReward, paths, pay, priceText, rent, rentPlace, rentRow, resale, stormCost, type Game } from '../shared/game.ts'
 
 // 最后一回合仍按座次行动。先掷完的玩家没有下一次用卡、交易或卖房的机会。
 export function pastLastRoll(g: Game, seat: number) {
@@ -13,6 +13,11 @@ export function collectedRent(g: Game, before: Game | undefined, owner: number) 
   return g.players[owner].report.collected - before.players[owner].report.collected
 }
 
+export function rentLabel(g: Game, i: number, seat = g.turn) {
+  const count = rentRow(g, i, seat).length
+  return count > 1 ? count + ' 栋总租金' : '租金'
+}
+
 // 交租或免租的同一步还可能经过起点、踩到地雷。只给落地的人补充这几笔收支。
 export function rentBanner(g: Game, seat: number) {
   const last = g.events[0]
@@ -21,7 +26,7 @@ export function rentBanner(g: Game, seat: number) {
   const shield = last.kind === 'shield' && g.lots[pos].owner >= 0
   if (!shield && last.recipient === undefined) return
   const action = shield ? '护盾免租 ' : last.recipient === seat ? '收租 +' : g.turn === seat ? '租金 −' : '交租 '
-  const text = boards[g.map][pos].name + ' · ' + action + priceText(rent(g, pos))
+  const text = rentPlace(g, pos) + ' · ' + action + priceText(rent(g, pos))
   if (g.turn !== seat) return { text }
   const events = g.events.filter((e) => e.seq === g.seq)
   const extra = []
@@ -89,7 +94,7 @@ export function demolitionLoss(g: Game, seat: number) {
   const before = { ...g, lots: g.lots.slice() }
   before.lots[site] = { owner: seat, level: g.lots[site].level + 1 }
   return {
-    name: boards[g.map][site].name,
+    name: rentPlace(g, site),
     loss: assets(before, seat) - assets(g, seat),
     oldRent: rent(before, site),
     newRent: rent(g, site),
@@ -107,7 +112,7 @@ export function forcedSale(before: Game, g: Game, seat: number) {
   const events = g.events.filter((e) => e.seq === g.seq).reverse()
   const mine = before.traps[before.path.at(-1)!] === 'mine'
   const reasons = events.filter((e) => e.kind === 'pay').map((e, i) => {
-    if (e.recipient !== undefined) return '租金'
+    if (e.recipient !== undefined) return rentLabel(g, p.pos)
     return mine && !i ? '地雷' : '维修'
   })
   return {
@@ -147,7 +152,7 @@ export function landmarkHint(g: Game, seat: number, i: number) {
     if (owner < 0) return '跃迁至' + exit + ' · 售价 ' + cost(g, 1, p)
     const name = owner === seat ? '自己' : g.players[owner].name
     const shield = owner !== seat && p.shields ? ' · 有盾免租' : ''
-    return '跃迁至' + exit + ' · 租金 ' + rent(g, 1) + shield + ' · 房主 ' + name
+    return '跃迁至' + exit + ' · ' + rentLabel(g, 1) + ' ' + rent(g, 1) + shield + ' · 房主 ' + name
   }
   return rewardHint(g.map, p.hero, kind, p.hand.length)
 }
@@ -213,17 +218,19 @@ export function landing(g: Game, path: number[], card?: 'steer' | 'mine' | 'stop
     case 'land':
       if (lot.owner >= 0 && lot.owner !== g.turn) {
         const amount = rent(g, i)
-        if (p.shields || (crossed && g.map === 2)) details.push('护盾免租 ' + amount)
-        else {
+        if (p.shields || (crossed && g.map === 2)) {
+          const count = rentRow(g, i).length
+          details.push(count > 1 ? '护盾免付 ' + count + ' 栋租金 ' + amount : '护盾免租 ' + amount)
+        } else {
           rentDue = amount
-          details.push('租金 −' + amount)
+          details.push(rentLabel(g, i) + ' −' + amount)
           charge(amount)
         }
       } else if (lot.level === 4) details.push('满级酒店')
       else {
         const price = cost(g, i)
         details.push((lot.level ? '升级 ' : '售价 ') + price)
-        if (cash >= price) details.push('租金 ' + rent(g, i, lot.level + 1))
+        if (cash >= price) details.push(rentLabel(g, i) + ' ' + rent(g, i, lot.level + 1))
         else if (!card || card === 'steer') warning += (warning ? ' · ' : '') + '还差 ' + (price - cash)
       }
       break
@@ -324,9 +331,9 @@ export function cardEffect(g: Game, i: number, card: Card) {
   const lot = g.lots[i]
   if (card === 'build' || card === 'break') {
     const next = lot.level + (card === 'build' ? 1 : -1)
-    return '租金 ' + rent(g, i) + ' → ' + rent(g, i, next)
+    return rentLabel(g, i) + ' ' + rent(g, i) + ' → ' + rent(g, i, next)
   }
-  if (lot.owner >= 0) return g.players[lot.owner].name + ' · 租金 ' + rent(g, i)
+  if (lot.owner >= 0) return g.players[lot.owner].name + ' · ' + rentLabel(g, i) + ' ' + rent(g, i)
   return boards[g.map][i].kind === 'land' ? '售价 ' + cost(g, i) : ''
 }
 
@@ -336,16 +343,16 @@ export function propertyChange(g: Game, i: number, seat: number, sell = false) {
   const cash = sell ? resale(g, i) : -cost(g, i, g.players[seat])
   const after = { ...g, lots: g.lots.slice() }
   after.lots[i] = sell ? { owner: -1, level: 0 } : { owner: seat, level: lot.level + 1 }
-  const zone = boards[g.map][i].zone
-  const neighbors = g.lots.flatMap((l, j) => {
-    if (j === i || l.owner !== seat || boards[g.map][j].zone !== zone) return []
-    const delta = rent(after, j) - rent(g, j)
-    return delta ? [delta] : []
-  })
+  const row = rentRow(g, i, seat)
+  // 卖掉中间一栋后两边各自收租。每段从紧邻卖出位置的一栋查一次，避免整排重复相加。
+  const at = row.indexOf(i)
+  const remaining = sell
+    ? row.filter((_, j) => Math.abs(j - at) === 1).map((index) => ({ index, rent: rent(after, index) }))
+    : []
   return {
     cash: g.players[seat].cash + cash,
     gain: assets(after, seat) - assets(g, seat) + cash,
-    neighbors: neighbors.length,
-    extraRent: neighbors.reduce((total, n) => total + n, 0),
+    row,
+    remaining,
   }
 }

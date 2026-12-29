@@ -1,6 +1,38 @@
 import assert from 'node:assert/strict'
 import { act, createGame } from '../shared/game.ts'
 
+// 镜头会随屏幕和棋盘尺寸变化。在目标附近用悬停提示确定落点，实际操作仍由鼠标或触屏完成。
+async function boardPoint(page, name, u, v) {
+  const previous = await page.evaluateHandle(() => ({ frames: 0 }))
+  const point = await page.waitForFunction(([name, u, v, previous]) => {
+    const canvas = document.querySelector('.board canvas')
+    const cx = Math.round(innerWidth * u), cy = Math.round(innerHeight * v)
+    function hits(x, y) {
+      if (document.elementFromPoint(x, y) !== canvas) return false
+      canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerType: 'mouse' }))
+      return canvas.title.split(' · ')[0] === name
+    }
+    const inside = (x, y) => hits(x, y) && hits(x - 3, y) && hits(x + 3, y) && hits(x, y - 3) && hits(x, y + 3)
+    for (let r = 0; r <= 48; r += 8) {
+      for (let dx = -r; dx <= r; dx += 8) for (let dy = -r; dy <= r; dy += 8) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue
+        const x = cx + dx, y = cy + dy
+        if (!inside(x, y)) continue
+        // 旋屏时购地面板先出现，棋盘随后才切到房屋特写。跨帧确认同一位置还能命中。
+        previous.frames = previous.x === x && previous.y === y ? previous.frames + 1 : 1
+        previous.x = x
+        previous.y = y
+        return previous.frames >= 3 && { x, y }
+      }
+    }
+    previous.frames = 0
+  }, [name, u, v, previous])
+  const position = await point.jsonValue()
+  await previous.dispose()
+  await point.dispose()
+  return position
+}
+
 export async function play({ a, b, click, switchAccount, join, restart, otherDevice }) {
   const history = await a.request.get('/api/rich/history')
   assert.deepEqual(await history.json(), { games: 0, wins: 0, recent: [] })
@@ -47,17 +79,30 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   ), '小屏选角时台词不应挡住地图说明')
   await a.setViewportSize({ width: 568, height: 320 })
   await click(a, '查看路线')
+  // 每种用途用独立图标，缩放后也不把文字挤回格子里。无障碍名称仍可用于选格。
+  assert.ok(await a.locator('.streetPlan').evaluate(el => {
+    const cells = [...el.querySelectorAll('button[data-site]')]
+    return cells.every(b => b.getAttribute('aria-label') && b.querySelector('b img') && !b.innerText.trim()) &&
+      new Set(cells.map(b => b.querySelector('img').src)).size === 9
+  }))
   await click(a, '花见路，第 2 格')
-  assert.equal(await a.locator('.tileHint p').innerText(), '桃桃折后价 432 金币')
+  assert.equal(await a.locator('.tileHint p').innerText(), '桃桃折后价 432 金币 · 可连 2 栋')
   // 重按同一目的地，不能把刚选的支路换回第一条。
-  await click(a, '月泉湾，第 14 格')
+  await click(a, '月泉湾，第 15 格')
   await click(a, '换路线 1/2')
-  await click(a, '月泉湾，第 14 格')
+  await click(a, '月泉湾，第 15 格')
   assert.match(await a.locator('.trip').innerText(), /红桥小巷/)
   await a.setViewportSize({ width: 540, height: 320 })
   const mapTop = await a.locator('.streetPlan').evaluate(el => el.getBoundingClientRect().top)
   await click(a, '起点，第 1 格')
-  assert.match(await a.locator('.trip').innerText(), /绕岛一圈 18 步.*参道/s)
+  const lap = a.locator('.trip')
+  assert.match(await lap.innerText(), /绕岛一圈 28 步.*沿途 12 块地皮 · 1 个宝藏格.*参道/s)
+  await click(a, '最长')
+  assert.match(await lap.innerText(), /绕岛一圈 72 步.*沿途 28 块地皮 · 5 个宝藏格.*枫溪路/s)
+  await click(a, '上一条路线')
+  assert.match(await lap.innerText(), /换路线 9\/10/)
+  await click(a, '最短')
+  assert.match(await lap.innerText(), /绕岛一圈 28 步.*参道/s)
   assert.match(await a.locator('.tileHint p').innerText(), /顺行 \+600 · 最多抽 1 张卡/)
   assert.ok(await a.locator('dialog.atlas').evaluate(d => d.scrollHeight <= d.clientHeight))
   assert.equal(await a.locator('.streetPlan').evaluate(el => el.getBoundingClientRect().top), mapTop)
@@ -79,20 +124,29 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.ok(await a.locator('.mapName').evaluate(el =>
     el.getBoundingClientRect().bottom < document.querySelector('.score').getBoundingClientRect().top,
   ))
+  await a.setViewportSize({ width: 320, height: 480 })
+  assert.ok(await a.getByRole('button', { name: '返回全景' }).isVisible(), '小屏默认跟随时也应保留全景按钮')
+  await a.setViewportSize({ width: 1366, height: 800 })
+  await a.getByRole('button', { name: '查看路线图，当前在起点' }).click()
   await a.setViewportSize(originalSize)
-  await a.locator('.mapName').click()
   assert.equal(await a.locator('.trip').count(), 0)
   await click(a, '起点，第 1 格')
+  await click(a, '最长')
   await click(a, '沿路引导')
-  await a.locator('.banner').getByText(/到起点还有 30 步/).waitFor()
+  await a.locator('.banner').getByText(/到起点还有 62 步/).waitFor()
+  await a.locator('.mapName').click()
+  assert.equal(await a.getByRole('button', { name: '最长' }).getAttribute('aria-pressed'), 'true')
+  await click(a, '最短')
+  await click(a, '沿路引导')
+  await a.locator('.banner').getByText(/到起点还有 36 步/).waitFor()
   await click(a, '看落点')
-  const branch = a.locator('.targetGrid button').filter({ hasText: '贝壳桥' })
+  const branch = a.locator('.targetGrid button').filter({ hasText: '贝壳道' })
   assert.match(await branch.innerText(), /灯塔栈桥.*售价 600 · 租金 330/s)
   await branch.click()
-  await a.locator('.banner').getByText(/到贝壳桥还有 5 步/).waitFor()
+  await a.locator('.banner').getByText(/到贝壳道还有 5 步/).waitFor()
   await a.setViewportSize({ width: 440, height: 280 })
   await click(a, '遥控骰子')
-  assert.match(await a.locator('.targetGrid .guided').innerText(), /贝壳桥/)
+  assert.match(await a.locator('.targetGrid .guided').innerText(), /贝壳道/)
   assert.ok(await a.locator('.targetGrid .guided').evaluate(el => {
     const row = el.getBoundingClientRect()
     const list = el.parentElement.getBoundingClientRect()
@@ -108,12 +162,26 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
     const r = el.getBoundingClientRect()
     return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
   })))
+  // 放大时选中格必须在视野内，收回全岛后仍沿用同一条支路。
+  await click(a, '放大地图')
+  const focused = a.locator('.streetPlan [aria-pressed=true]')
+  assert.equal(await focused.getAttribute('data-site'), '62')
+  assert.ok(await focused.evaluate(el => {
+    const r = el.getBoundingClientRect()
+    return r.width >= 44 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+  }))
+  await click(a, '查看全岛')
+  assert.equal(await focused.getAttribute('data-site'), '62')
   await a.setViewportSize({ width: 540, height: 320 })
   assert.ok(await a.locator('dialog.atlas').evaluate(d => d.scrollHeight <= d.clientHeight), '遥控骰子选点和确认应在同一屏')
   await a.setViewportSize(originalSize)
-  assert.equal(await a.locator('.tileHint strong').innerText(), '贝壳桥')
+  assert.equal(await a.locator('.tileHint strong').innerText(), '贝壳道')
   assert.match(await a.locator('.trip').innerText(), /灯塔栈桥/)
   await click(a, '用 5 点')
+  await a.locator('.forkChoice').waitFor()
+  assert.deepEqual(await a.locator('.forkChoice .row button').evaluateAll(buttons =>
+    buttons.map(b => [b.title, !!b.querySelector('.shortcut')]),
+  ), [['沿路回起点最短 34 步', false], ['沿路回起点最短 32 步', true]])
   await a.locator('.forkChoice .preferred').filter({ hasText: '灯塔栈桥' }).click()
   await a.locator('.purchase').getByText(/剩余 2,600 金币/).waitFor()
   await switchAccount('甜橙水手')
@@ -126,7 +194,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await a.locator('.resume').getByText(/等待购地/).waitFor()
   assert.deepEqual(await a.locator('.resume .stat b').allTextContents(), ['3,200', '0 处', '3,200'])
   await click(a, '继续游戏')
-  await a.locator('.purchase').getByText(/贝壳桥/).waitFor()
+  await a.locator('.purchase').getByText(/贝壳道/).waitFor()
 
   // 单人局保留 WebGL。双人联调时，两个软件模拟的 WebGL 棋盘会抢占 CPU，导致回合超时。
   // 让两端用游戏自带的渲染器完成整场对局，包括手机刷新和跨标签退出。
@@ -153,7 +221,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   // 小横屏从棋盘点房屋，切到四级租金后仍能直接关闭预览。
   await a.setViewportSize({ width: 440, height: 280 })
   await a.getByRole('button', { name: '看房' }).waitFor()
-  await a.locator('.practice .board canvas').click({ position: { x: 283, y: 137 } })
+  await a.locator('.practice .board canvas').click({ position: await boardPoint(a, '贝壳湾', 0.45, 0.55) })
   const cottage = a.getByRole('dialog', { name: '贝壳湾' })
   // 小屋绘制完成后，草坪底座不能被画布底边截断。
   await a.waitForFunction(() => {
@@ -175,6 +243,20 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await click(a, '重新练习')
   await a.getByRole('button', { name: '前进 5 步' }).waitFor()
   assert.deepEqual(await a.locator('.practice .cash').allTextContents(), ['3,200', '3,200'])
+  // 练习 B 路有一栋自己的房。买下一栋连排后，收费和升级都按两栋之和。
+  await click(a, '前进 5 步')
+  await a.locator('.practice .forkChoice button').last().click()
+  const lesson = a.locator('.practiceCard')
+  await lesson.getByText(/两栋连排.*收 550 金币/).waitFor()
+  await click(a, '看房')
+  assert.match(await a.locator('.rentStreet').innerText(), /2 栋连排.*收 550.*330.*220/s)
+  await click(a, '关闭')
+  await click(a, '购买 600')
+  await click(a, '桃桃出发')
+  await lesson.getByText(/两栋共收 550 金币/).waitFor()
+  await click(a, '下回合')
+  await click(a, '免费升级')
+  await lesson.getByText(/整排租金从 550 涨到 820/).waitFor()
   await click(a, '退出练习')
   await a.emulateMedia({ reducedMotion: 'no-preference' })
   await a.setViewportSize(originalSize)
@@ -299,25 +381,29 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await b.setViewportSize(phone)
   const draft = a.getByPlaceholder('发送消息…')
   await draft.fill('准备去买地')
+  // 立即切回全景，不在跟随镜头拉远途中捏住格子。
+  await b.emulateMedia({ reducedMotion: 'reduce' })
   await click(a, '开始游戏')
   await a.locator('.board canvas').waitFor()
   await b.locator('.board canvas').waitFor()
-  // 390 × 844 竖屏下捏住右上方的幸运卡放大两倍，同时向左平移。
+  await click(b, '返回全景')
+  // 竖屏全景捏住月泉街旁的幸运卡放大两倍，同时向左上平移。
   // 这里在弹窗内容之外，松手后生成的点击不能把刚打开的详情关掉。
+  const card = await boardPoint(b, '幸运卡', 0.78, 0.54)
   const touch = await b.context().newCDPSession(b)
   for (let i = 0; i <= 6; i++) {
-    const x = 287 - i * 10, radius = 24 + i * 4
+    const x = card.x - i * 10, y = card.y - i * 27, radius = 24 + i * 4
     await touch.send('Input.dispatchTouchEvent', {
       type: i === 0 ? 'touchStart' : 'touchMove',
-      touchPoints: [{ x: x - radius, y: 286, id: 0 }, { x: x + radius, y: 286, id: 1 }],
+      touchPoints: [{ x: x - radius, y, id: 0 }, { x: x + radius, y, id: 1 }],
     })
   }
   await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await touch.detach()
   assert.equal(await b.locator('dialog[open]').count(), 0)
-  await b.touchscreen.tap(227, 286)
+  await b.touchscreen.tap(card.x - 60, card.y - 162)
   await b.getByRole('dialog', { name: '幸运卡' }).waitFor()
-  // 樱花小町有五处幸运卡，查看路线要选中刚才点的那一格。
+  // 樱花小町有多处幸运卡，查看路线要选中刚才点的那一格。
   await click(b, '看路线')
   assert.equal(await b.locator('.streetPlan [aria-pressed=true]').getAttribute('data-site'), '11')
   await click(b, '详情')
@@ -424,7 +510,6 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.match(await firstStop.innerText(), /花见路.*售价/s)
   await click(a, '房间聊天')
   assert.equal(await draft.inputValue(), '我在选地')
-  await b.emulateMedia({ reducedMotion: 'reduce' })
   await b.setViewportSize({ width: 440, height: 280 })
   await a.evaluate(() => {
     const send = WebSocket.prototype.send
@@ -481,6 +566,10 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.match(await guide.locator('.myTurn').innerText(), /轮到你/)
   assert.match(await guide.locator('.time').innerText(), /^\d+ 秒$/)
   await guide.getByText('房间聊天', { exact: true }).scrollIntoViewIfNeeded()
+  await guide.getByRole('button', { name: '图例' }).tap()
+  assert.ok(await guide.locator('.tileKey').evaluate(el =>
+    new Set([...el.querySelectorAll('img')].map(img => img.src)).size === 12 && el.scrollWidth <= el.clientWidth,
+  ))
   await guide.getByRole('button', { name: '卡片' }).tap()
   assert.ok(await guide.locator('.stack').evaluate(d => d.scrollTop === 0))
   await click(b, '关闭')
@@ -495,7 +584,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.equal(await rent.getByRole('img', { name: '房主 蓝莓船长' }).count(), 1)
   await click(b, '关闭')
   await click(b, '遥控骰子')
-  await b.locator('.targetGrid button').filter({ hasText: '花见巷' }).tap()
+  await b.locator('.targetGrid button').filter({ hasText: '花见道' }).tap()
   await b.locator('.forkChoice').waitFor()
   await b.setViewportSize({ width: 480, height: 280 })
   assert.ok(await b.locator('.forkChoice').evaluate(panel => {
@@ -517,10 +606,10 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await a.locator('.roomLine').filter({ hasText: '甜橙水手在选路' }).click()
   await a.getByText(/大家都已到席/).waitFor()
   await click(a, '继续游戏')
-  await b.locator('.forkChoice h3').getByText(/去花见巷走 B/).waitFor()
+  await b.locator('.forkChoice h3').getByText(/去花见道走 B/).waitFor()
   await b.locator('.forkChoice .preferred').filter({ hasText: '参道' }).tap()
   await b.locator('.purchase').getByText(/总资产 \+/).waitFor()
-  assert.match(await b.locator('.purchase').innerText(), /花见巷.*租金 220/s)
+  assert.match(await b.locator('.purchase').innerText(), /花见道.*租金 275/s)
   // 房主暂停时，另一端正等着购地。暂停后先后退出，不能让电脑替人做决定。
   await click(a, '离开对局')
   await click(a, '保存并离开')
@@ -539,13 +628,13 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.deepEqual(JSON.parse(await c.locator('#player').textContent()).matches, [invite.slice(-6)])
   await click(c, '单人游戏')
   await click(c, '继续游戏')
-  await c.locator('.purchase').getByText(/贝壳桥/).waitFor()
+  await c.locator('.purchase').getByText(/贝壳道/).waitFor()
   await click(c, '离开对局')
   await click(c, '确认离开')
   await b.goto('/rich/')
   for (const p of [c, b]) {
     await click(p, '联机游戏')
-    const step = (p === b ? '你' : '甜橙水手') + '在考虑购地 · 花见巷'
+    const step = (p === b ? '你' : '甜橙水手') + '在考虑购地 · 花见道'
     const row = p.locator('.roomLine').filter({ hasText: step })
     assert.match(await row.innerText(), /蓝莓船长、甜橙水手/)
     assert.equal(await row.locator('span:not(.preview)').innerText(), '2 人')
@@ -555,20 +644,20 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   }
   await c.getByText(/大家都已到席/).waitFor()
   await click(c, '继续游戏')
-  await b.locator('.purchase').getByText(/花见巷/).waitFor()
-  assert.match(await b.locator('.purchase').innerText(), /租金 220/)
+  await b.locator('.purchase').getByText(/花见道/).waitFor()
+  assert.match(await b.locator('.purchase').innerText(), /租金 275/)
   await c.locator('.board canvas').waitFor()
   assert.equal(await c.locator('.purchase').count(), 0)
 
   // 等待时先定位对方准备买的房子。换人后留在原处，既能看到新租金，也能直接回到自己的回合。
   await c.locator('.mapName').click()
-  await c.locator('.streetPlan').getByRole('button', { name: /花见巷，/ }).click()
+  await c.locator('.streetPlan').getByRole('button', { name: /花见道，/ }).click()
   await click(c, '详情')
   await click(c, '定位房屋')
   assert.equal(await c.locator('.locateBar .myTurn').count(), 0)
   await b.locator('.purchase .btn').click()
   await c.locator('.locateBar .myTurn').getByText('轮到你').waitFor()
-  assert.match(await c.locator('.locateInfo').innerText(), /甜橙水手\s*租金 220/)
+  assert.match(await c.locator('.locateInfo').innerText(), /甜橙水手\s*租金 275/)
   await c.locator('.locateBar .myTurn').click()
   await c.locator('.roll:enabled').waitFor()
   await c.setViewportSize({ width: 480, height: 320 })
@@ -612,7 +701,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await click(c, '免租盾')
   assert.match(await b.locator('.cardDetail .itemIntro b').innerText(), /下次掷骰没有可免的租金/)
   assert.equal(await b.getByRole('button', { name: '使用免租盾' }).count(), 0)
-  assert.match(await c.locator('.cardDetail .itemIntro b').innerText(), /本次最多可免租 220/)
+  assert.match(await c.locator('.cardDetail .itemIntro b').innerText(), /本次最多可免租 275/)
   await click(c, '使用免租盾')
   await b.locator('.banner').getByText(/使用了免租盾/).waitFor()
   assert.ok(await b.getByRole('dialog', { name: '免租盾' }).isVisible())
@@ -643,7 +732,9 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   fork.phase = 'fork'
   fork.flight = true
   fork.remaining = 12
-  fork.traps[35] = 'mine'
+  fork.traps[73] = 'mine'
+  // 两处房产分别为 385 和 275。路过第一栋不收费，停在第二栋时合并成一笔。
+  for (const i of [13, 14]) fork.lots[i] = { owner: 1, level: 1 }
   const owner = JSON.parse(await b.locator('#player').textContent())
   const saved = await b.request.put('/api/rich/saves/solo', {
     data: fork, headers: { 'X-Player-ID': String(owner.id) },
@@ -661,18 +752,19 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   }), '横屏选路时第四位玩家的现金仍能点开资产')
   const forkBoard = b.locator('.board canvas')
   await forkBoard.hover({ position: { x: 260, y: 65 } })
-  assert.equal(await forkBoard.getAttribute('title'), '幸运卡', '路标应指向标记所在的格子，而非岔路入口的道具店')
+  assert.equal(await forkBoard.getAttribute('title'), '星环桥 · 售价 540', '路标应指向被地雷拦停的那格，并显示本人的折后价')
   await b.mouse.move(320, 145)
   await b.mouse.wheel(0, -800)
-  await b.touchscreen.tap(391, 202)
+  const sign = await boardPoint(b, '岔路口', 0.68, 0.59)
+  await b.touchscreen.tap(sign.x, sign.y)
   await b.locator('.forkChoice').getByText(/前进还剩 3 步/).waitFor()
-  // 目标传送门有出口地价，本次却只够走到维修站，付不起维修费。
+  // 目标传送门有出口地价，本次却只够走到月球桥，付不起连排租金。
   await b.setViewportSize({ width: 440, height: 280 })
   await b.locator('.mapName').tap()
   const atlas = b.locator('dialog.atlas')
   await atlas.getByRole('button', { name: /传送门/ }).tap()
   assert.match(await atlas.locator('.tileHint').innerText(), /跃迁至星环路.*售价 540/)
-  assert.match(await atlas.locator('.routeHint').innerText(), /本次停在维修站.*维修 −250.*会破产/)
+  assert.match(await atlas.locator('.routeHint').innerText(), /本次停在月球桥.*2 栋总租金 −660.*会破产/)
   assert.ok(await atlas.evaluate(d => d.scrollHeight <= d.clientHeight))
   const forkTop = await atlas.locator('.streetPlan').evaluate(el => el.getBoundingClientRect().top)
   const moon = atlas.getByRole('button', { name: /月球巷，/ })
@@ -689,7 +781,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   }
   await drag.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await drag.detach()
-  assert.match(await atlas.locator('.tileHint').innerText(), /维修 −250.*会破产/)
+  assert.match(await atlas.locator('.tileHint').innerText(), /2 栋总租金 −660.*会破产/)
   assert.equal(await atlas.locator('.streetPlan').evaluate(el => el.getBoundingClientRect().top), forkTop, '落点提示换行不移动棋盘')
   await atlas.getByRole('button', { name: '跟随镜头' }).tap()
   await atlas.waitFor({ state: 'hidden' })
@@ -726,22 +818,22 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await click(b, '继续游戏')
   await b.locator('.mapName').tap()
   await click(b, '起点，第 1 格')
-  await click(b, '换路线 1/3')
-  await click(b, '换路线 2/3')
+  await click(b, '换路线 1/18')
+  await click(b, '换路线 2/18')
   await click(b, '沿路引导')
   await click(b, '遥控骰子')
   await click(b, '在路线图上选择')
-  await click(b, '宝藏，第 38 格')
+  await click(b, '宝藏，第 89 格')
   assert.match(await atlas.locator('.trip').innerText(), /距目标 6 步.*星港街 → 零号空间站/s)
-  await click(b, '岛民邀约，第 37 格')
+  await click(b, '维修站，第 88 格')
   assert.match(await atlas.locator('.trip').innerText(), /距目标 1 步.*光速隧道/s)
-  await click(b, '宝藏，第 38 格')
+  await click(b, '宝藏，第 89 格')
   await click(b, '换路线 2/2')
   await click(b, '用 2 点')
   await b.locator('.forkChoice .preferred').getByText('光速隧道').waitFor()
   await b.goto('/')
   // 小横屏的岛民邀请不能只露出插画，让后一个选项滑出屏幕。
-  fork.players[0].pos = 23
+  fork.players[0].pos = 92
   fork.phase = 'visit'
   fork.remaining = 0
   assert.ok((await b.request.put('/api/rich/saves/solo', {
@@ -764,7 +856,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   ])
   shop.round = 39
   shop.phase = 'shop'
-  shop.players[0].pos = 3
+  shop.players[0].pos = 12
   shop.players[0].hand = ['swap', 'shield', 'swap']
   shop.sale = ['back', 'swap', 'shield']
   assert.ok((await b.request.put('/api/rich/saves/solo', {
@@ -790,6 +882,7 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   const located = structuredClone(ending)
   located.players[0].pos = 2
   located.lots[1] = { owner: 1, level: 4 }
+  for (const [offset, level] of [1, 2, 3, 1].entries()) located.lots[39 + offset] = { owner: 0, level }
   assert.ok((await b.request.put('/api/rich/saves/solo', {
     data: located, headers: { 'X-Player-ID': String(owner.id) },
   })).ok())
@@ -800,8 +893,9 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await b.locator('.mapName').tap()
   await click(b, '重置全景')
   await atlas.waitFor({ state: 'hidden' })
+  const shell = await boardPoint(b, '贝壳路', 0.8, 0.69)
   const pinch = await b.context().newCDPSession(b)
-  for (const [x, y, gap] of [[277, 563, 16], [245, 517, 28], [195, 448, 43]]) {
+  for (const [x, y, gap] of [[shell.x, shell.y, 16], [(shell.x + 195) / 2, (shell.y + 448) / 2, 28], [195, 448, 43]]) {
     await pinch.send('Input.dispatchTouchEvent', {
       type: gap === 16 ? 'touchStart' : 'touchMove',
       touchPoints: [{ x: x - gap, y, id: 0 }, { x: x + gap, y, id: 1 }],
@@ -815,16 +909,31 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   await b.locator('.camera').tap()
   // 竖屏跟随后，前一格从角色身后露出来，右上方能点中幸运卡。
   await b.setViewportSize({ width: 390, height: 844 })
-  await b.locator('.board canvas').tap({ position: { x: 253, y: 419 } })
+  await b.locator('.board canvas').tap({ position: await boardPoint(b, '幸运卡', 0.57, 0.63) })
   await b.getByRole('dialog', { name: '幸运卡' }).getByRole('button', { name: '关闭' }).tap()
-  // 横屏跟随镜头放到最大，角色上方仍留着箭头的位置，右上方的宝藏可以直接点。
+  // 横屏跟随镜头放到最大，角色上方仍留着箭头的位置，右上方的连排地皮可以直接点。
   await b.setViewportSize({ width: 844, height: 390 })
   await b.mouse.move(445, 195)
   await b.mouse.wheel(0, -1200)
-  await b.locator('.board canvas').tap({ position: { x: 485, y: 149 } })
-  await b.getByRole('dialog', { name: '宝藏' }).getByRole('button', { name: '关闭' }).tap()
+  await b.locator('.board canvas').tap({ position: await boardPoint(b, '贝壳里', 0.63, 0.32) })
+  await b.getByRole('dialog', { name: '贝壳里' }).getByRole('button', { name: '关闭' }).tap()
   await b.locator('.camera').tap()
   await b.setViewportSize({ width: 320, height: 568 })
+  // 预览更高等级不影响售价。卖掉中间一栋后，第一栋单收，最后两栋仍然一起收租。
+  await b.locator('.person').first().tap()
+  await click(b, '房产清单')
+  const groups = b.locator('.holdingGroup')
+  assert.equal(await b.locator('.holdingGroup > b').innerText(), '4 栋连排 · 停任一格收 2,680')
+  await groups.locator('.holding').nth(1).tap()
+  await b.locator('.rents button').last().tap()
+  assert.match(await b.locator('.rentStreet').innerText(), /4 栋连排.*3,730.*330.*1,750.*1,320.*330/s)
+  assert.match(await b.locator('.saleImpact').innerText(), /椰林道收 330，椰林苑、椰林坊共收 1,650/)
+  await click(b, '出售 2 级房 · +672')
+  await b.locator('.person').first().tap()
+  await click(b, '房产清单')
+  assert.equal(await groups.count(), 2)
+  assert.equal(await b.locator('.holdingGroup > b').innerText(), '2 栋连排 · 停任一格收 1,650')
+  await click(b, '关闭')
   await b.locator('.person').nth(1).tap()
   await click(b, '房产清单')
   await b.locator('.holding').tap()
@@ -833,19 +942,20 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.match(await price.innerText(), /租金 1,250/)
   assert.ok(await price.evaluate(el => el.scrollWidth <= el.clientWidth))
   await b.goto('/')
-  // 房客破产且一枚金币也没付时，收租方不能欢呼到账。
+  // 整排租金超过房客的全部财产。房客一枚金币也没付时，收租方不能欢呼到账。
   const debt = structuredClone(ending)
   debt.turn = 1
   debt.players[0].hand = ['steer', 'mine', 'magnet', 'swap', 'boost', 'shield']
   debt.players[1].cash = 0
   debt.lots[1] = { owner: 0, level: 1 }
+  debt.lots[2] = { owner: 0, level: 1 }
   assert.ok(act(debt, { type: 'card', index: 0, target: 1 }))
   assert.ok((await b.request.put('/api/rich/saves/solo', {
     data: debt, headers: { 'X-Player-ID': String(owner.id) },
   })).ok())
   await b.goto('/rich/?mode=single')
   await click(b, '继续游戏')
-  await b.locator('.quip').filter({ hasText: /应收 275\s*实收租金 0/ }).waitFor()
+  await b.locator('.quip').filter({ hasText: /贝壳路（2 栋连排） · 应收 605\s*实收租金 0/ }).waitFor()
   await b.setViewportSize({ width: 440, height: 280 })
   assert.ok(await b.locator('.hand .card').evaluateAll(cards => cards.length === 6 && cards.every(card => {
     const r = card.getBoundingClientRect()
@@ -864,6 +974,18 @@ export async function play({ a, b, click, switchAccount, join, restart, otherDev
   assert.ok((await b.request.put('/api/rich/saves/medals', {
     data: [[true, false, false]], headers: { 'X-Player-ID': String(owner.id) },
   })).ok())
+  // 旧版没有路网版本号。即使棋盘格数相同也不再续玩，独立保存的星章仍应显示。
+  const oldGame = { ...ending }
+  delete oldGame.boardVersion
+  assert.ok((await b.request.put('/api/rich/saves/solo', {
+    data: oldGame, headers: { 'X-Player-ID': String(owner.id) },
+  })).ok())
+  await b.goto('/rich/')
+  await click(b, '单人游戏')
+  await b.locator('dialog.setup').waitFor()
+  assert.equal(await b.locator('#solo-progress').count(), 0)
+  assert.equal(await b.getByRole('button', { name: '继续游戏' }).count(), 0)
+  assert.equal(await b.getByRole('button', { name: '椰风海岸' }).locator('.medalCount').innerText(), '★')
   const endSave = await b.request.put('/api/rich/saves/solo', {
     data: ending, headers: { 'X-Player-ID': String(owner.id) },
   })

@@ -1,6 +1,6 @@
 import { useState, useEffect, type CSSProperties } from 'react'
 import { ChevronRight, Home, RotateCcw } from 'lucide-react'
-import { act, createGame, directions, cost, moveDuration, rent, type Action } from '../shared/game.ts'
+import { act, createGame, directions, cost, moveDuration, rent, rentRow, type Action } from '../shared/game.ts'
 import { boards, colors, deck, maps } from '../shared/world.ts'
 import { speak, sound, stopLine } from './audio.ts'
 import { routeColors } from './road.ts'
@@ -11,7 +11,7 @@ import Board from './Board.tsx'
 import './match.css'
 import './practice.css'
 
-// 练习只安排起手卡和陪练的走法，买房、收费和升级都走正式规则。
+// B 路预置一栋相邻的小屋。买房、收费和升级都走正式规则。
 function firstTrip() {
   const g = createGame(0, 2, [
     { id: 0, hero: 0, name: '飞飞（你）' },
@@ -19,6 +19,10 @@ function firstTrip() {
   ])
   g.players[0].hand = ['steer', 'build']
   g.players[1].hand = ['steer']
+  const side = boards[0].find((tile) => tile.next.length > 1)!.next[1]
+  for (const i of boards[0][side].row) {
+    if (i !== side) g.lots[i] = { owner: 0, level: 1 }
+  }
   return g
 }
 
@@ -42,6 +46,7 @@ export default function Practice({
   const fork = g.phase === 'fork'
   const forSale = g.phase === 'land'
   const home = me.pos
+  const connected = rentRow(g, home, 0).length > 1
   const built = g.lots[home].owner === 0
   const done = g.lots[home].level === 2
   const paid = !mine && g.phase === 'next'
@@ -159,7 +164,7 @@ export default function Practice({
       {done && <Finale />}
       {fork && mine ? (
         <section className="forkChoice panel" aria-label="选择路线">
-          <h3>还剩 1 步，选一条路去看房</h3>
+          <h3>还剩 1 步，选 B 可与自家小屋连排</h3>
           <div className="row equal">
             {ways.map(({ name, index, path }) => (
               <button
@@ -188,7 +193,7 @@ export default function Practice({
                 <h3>{fork ? '桃桃也来到了岔路口' : g.events[0].text}</h3>
                 <p>
                   {mine && built
-                    ? '小屋挂上红旗，已经属于你了。'
+                    ? connected ? '两栋连成一排，停在哪栋都收两栋的租金。' : '小屋挂上红旗，已经属于你了。'
                     : mine
                       ? '经过路口时，剩下的步数会保留。'
                       : '桃桃正沿着你的路线前进。'}
@@ -203,7 +208,7 @@ export default function Practice({
               </button>
               <div>
                 <h3>{road[home].name} · 待售小屋</h3>
-                <p>对手停在门前，收租 {rent(g, home, 1)} 金币。</p>
+                <p>{connected ? '买下后两栋连排，停任一格收' : '对手停在门前，收租'} {rent(g, home, 1)} 金币。</p>
               </div>
               <button className="btn gold" onClick={() => play({ type: 'buy' })}>
                 购买 {cost(g, home)}
@@ -215,7 +220,7 @@ export default function Practice({
               <div>
                 <h3>收到第一笔租金！</h3>
                 <p>
-                  桃桃停在{road[home].name}，付给你 {me.report.collected} 金币。
+                  桃桃停在{road[home].name}，{connected ? '两栋共收' : '付给你'} {me.report.collected} 金币。
                 </p>
               </div>
               <button className="btn gold" onClick={() => play({ type: 'next' })}>
@@ -228,7 +233,7 @@ export default function Practice({
               <div>
                 <h3>{road[home].name} · 双层别墅</h3>
                 <p>
-                  租金从 {me.report.collected} 涨到 {rent(g, home)} 金币。点房屋可预览更高等级。
+                  {connected ? '整排租金' : '租金'}从 {me.report.collected} 涨到 {rent(g, home)} 金币。点房屋可预览更高等级。
                 </p>
               </div>
               <div className="row">
